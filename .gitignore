@@ -1,0 +1,16 @@
+# .NET build and test output
+[Bb]in/
+[Oo]bj/
+artifacts/
+TestResults/
+*.binlog
+*.nupkg
+*.snupkg
+
+# Local IDE state
+.vs/
+.idea/
+*.user
+*.suo
+*.rsuser
+*.sln.docstates

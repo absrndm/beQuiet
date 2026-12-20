@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>BeQuiet</AssemblyName>
+    <!-- The name that Task Manager and the Windows startup list show. The rest appears in the file properties. -->
+    <AssemblyTitle>beQuiet</AssemblyTitle>
+    <Product>beQuiet</Product>
+    <Version>1.0.0</Version>
+    <Company>ABSRNDM</Company>
+    <Copyright>Copyright (c) 2026 ABSRNDM</Copyright>
+    <!-- Otherwise the product version ends with the commit. -->
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationIcon>BeQuiet.ico</ApplicationIcon>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\BeQuiet.Core\BeQuiet.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shown in About. -->
+    <EmbeddedResource Include="..\..\THIRD-PARTY-NOTICES.txt" LogicalName="Notices" />
+  </ItemGroup>
+
+</Project>

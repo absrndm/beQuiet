@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BeQuiet.App/BeQuiet.App.csproj" />
+    <Project Path="src/BeQuiet.Core/BeQuiet.Core.csproj" />
+    <Project Path="src/BeQuiet.Diagnostic/BeQuiet.Diagnostic.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BeQuiet.Simulation/BeQuiet.Simulation.csproj" />
+  </Folder>
+</Solution>
