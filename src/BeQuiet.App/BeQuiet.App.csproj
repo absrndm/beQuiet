@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <AssemblyName>BeQuiet</AssemblyName>
+    <AssemblyName>beQuiet</AssemblyName>
     <!-- The name that Task Manager and the Windows startup list show. The rest appears in the file properties. -->
     <AssemblyTitle>beQuiet</AssemblyTitle>
     <Product>beQuiet</Product>

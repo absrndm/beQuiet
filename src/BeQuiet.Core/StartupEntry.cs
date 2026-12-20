@@ -4,7 +4,7 @@ using Microsoft.Win32;
 // that stores this choice, so it is always read from there. The root is a parameter for the checks.
 internal sealed class StartupEntry(string program, string root = @"Software\Microsoft\Windows\CurrentVersion")
 {
-    private const string Name = "BeQuiet";
+    private const string Name = "beQuiet";
     private readonly string command = $"\"{program}\"";
     private readonly string runKey = $@"{root}\Run";
     // Task Manager and the Windows settings turn an app off here and leave its Run value in place.

@@ -17,7 +17,7 @@ beQuiet is a small Windows 11 tray app. When an app starts using your microphone
 
 ## Download
 
-1. Get `BeQuiet.exe` from the [latest release](https://github.com/absrndm/beQuiet/releases/latest).
+1. Get `beQuiet.exe` from the [latest release](https://github.com/absrndm/beQuiet/releases/latest).
 2. Put it in any folder and open it. The icon appears next to the clock or under the hidden icons arrow.
 
 It needs 64-bit Windows 11 and the [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0). If the runtime is missing, a message offers to download it.
@@ -38,7 +38,7 @@ In **Settings** you can:
 
 ## Portable use
 
-Your settings are saved in `%LOCALAPPDATA%\BeQuiet`, not next to the executable. If you move the file, open it once from the new folder to update its startup entry and Start menu shortcut. To update beQuiet, exit it and replace the file.
+Your settings are saved in `%LOCALAPPDATA%\beQuiet`, not next to the executable. If you move the file, open it once from the new folder to update its startup entry and Start menu shortcut. To update beQuiet, exit it and replace the file.
 
 To remove it, turn off **Start with the system**, choose **Exit** and delete the executable, the settings folder and the Start menu shortcut.
 

@@ -7,7 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="BeQuiet" />
+    <InternalsVisibleTo Include="beQuiet" />
     <InternalsVisibleTo Include="BeQuiet.Diagnostic" />
     <InternalsVisibleTo Include="BeQuiet.Simulation" />
   </ItemGroup>

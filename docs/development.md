@@ -44,7 +44,7 @@ dotnet run --project tests/BeQuiet.Simulation
 
 The simulated checks cover the fade, dictation, worker, single instance, icon state, panel placement, time limits, settings file, startup entry and Start menu shortcut. They also cover a lost audio output, a closed player, failing media controls, the gap left by sleep and forced ends. They use a fake volume, never touch real audio and exit with code 0 when all pass.
 
-Open `src/BeQuiet.App/bin/Debug/net10.0-windows/BeQuiet.exe` from File Explorer. An app started from a terminal can be closed along with it, which leaves no time to restore the volume.
+Open `src/BeQuiet.App/bin/Debug/net10.0-windows/beQuiet.exe` from File Explorer. An app started from a terminal can be closed along with it, which leaves no time to restore the volume.
 
 ### Portable executable
 
@@ -74,7 +74,7 @@ With the default settings, the player drops to 20% over 0.3 s. After the last ca
 
 If audio calls keep failing for one second, beQuiet tries to restore the player once more and lets go of it. A player that moves to another output while it is low may stay at full volume there until the next dictation.
 
-Before lowering a player, beQuiet writes its app ID, its original volume and the floor to `%LOCALAPPDATA%\BeQuiet\pending.json`, and deletes them once it is restored. After a forced end or a power cut, the next run restores that player in one step when it is the only one playing and still at the floor. If its volume is anywhere else, beQuiet leaves it alone and forgets it, which includes a forced end in the middle of a fade.
+Before lowering a player, beQuiet writes its app ID, its original volume and the floor to `%LOCALAPPDATA%\beQuiet\pending.json`, and deletes them once it is restored. After a forced end or a power cut, the next run restores that player in one step when it is the only one playing and still at the floor. If its volume is anywhere else, beQuiet leaves it alone and forgets it, which includes a forced end in the middle of a fade.
 
 ## Tray app
 
@@ -86,7 +86,7 @@ The floor keeps the first focus, so a stray Space does not turn the app off. Hol
 
 ### Settings
 
-Closing the panel saves the values in `%LOCALAPPDATA%\BeQuiet\settings.json`. A missing or damaged file gives the defaults. The names of the excluded apps are process names and can also be edited in the `excludedApps` list of that file while beQuiet is closed.
+Closing the panel saves the values in `%LOCALAPPDATA%\beQuiet\settings.json`. A missing or damaged file gives the defaults. The names of the excluded apps are process names and can also be edited in the `excludedApps` list of that file while beQuiet is closed.
 
 Excluded apps lists the saved exclusions, the default ones and the running apps that Windows lists with a microphone session. The list is read each time it opens, and only the excluded names are saved.
 
@@ -94,7 +94,7 @@ Start with the system writes the path of the executable to the `Run` key of the 
 
 Each time the app opens, it corrects the entry and the shortcut if the program they name no longer exists. They are left alone while that copy exists, so a development build does not take them from the installed one.
 
-The name shown in the app is beQuiet. The executable, the folders, the settings path and the startup entry use BeQuiet.
+The app, its executable, the settings folder and the startup entry are named beQuiet. The projects and folders of the code use BeQuiet.
 
 ## Diagnostic tool
 

@@ -4,7 +4,7 @@ using System.Text.Json;
 internal static class SettingsFile
 {
     public static readonly string DefaultPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeQuiet", "settings.json");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "beQuiet", "settings.json");
     private static readonly JsonSerializerOptions Options = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     // A missing or damaged file gives the defaults, and values outside the limits are adjusted.

@@ -31,7 +31,7 @@ internal sealed class PendingVolumes
 
     public bool Any => entries.Count > 0;
 
-    // Returns the original volume only if the player is still where BeQuiet left it. Otherwise someone
+    // Returns the original volume only if the player is still where beQuiet left it. Otherwise someone
     // moved it, so that value stays and the original is forgotten.
     public float? OriginalOf(string appId, float current)
     {
