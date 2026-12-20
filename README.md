@@ -51,8 +51,6 @@ beQuiet works with players that report to the Windows media controls. It has bee
 - A call or voice message in a browser tab counts as dictation.
 - If the media drops too much, Windows may be lowering it too. Choose **Do nothing** in the Communications tab of the Windows sound settings.
 
-Found a problem? [Open an issue](https://github.com/absrndm/beQuiet/issues).
-
 ## Privacy
 
 beQuiet only asks Windows which apps are using the microphone. It never accesses the audio from your microphone or your player, reads media titles or keeps a usage history. It has no telemetry.
@@ -70,6 +68,10 @@ dotnet publish src/BeQuiet.App -p:PublishProfile=Portable
 ```
 
 The last command puts the portable executable in `artifacts\portable`. The [development notes](docs/development.md) cover the code layout, the checks and the diagnostic tool.
+
+## Support and contributions
+
+beQuiet is a personal project, shared as is. I don't offer support or accept pull requests, but you're free to fork it and make it your own.
 
 ## License
 
