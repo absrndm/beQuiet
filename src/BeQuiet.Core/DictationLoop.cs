@@ -21,10 +21,14 @@ internal static class DictationLoop
     {
         using var media = new MediaControls();
         var devices = (IMMDeviceEnumerator)new DeviceEnumerator();
+        var pending = new PendingVolumes(PendingVolumes.DefaultPath);
+        var pause = new DictationPause(media.Playing, () => PlaybackSessions.OpenSelected(devices, media).Player,
+            onStateChanged, pending);
+        bool pausing = false;
         var ducker = new DictationDucker(
             () => PlaybackSessions.OpenSelected(devices, media),
             appId => GetState(media.Snapshot(), appId), getSettings, log, onStateChanged,
-            new PendingVolumes(PendingVolumes.DefaultPath));
+            pending);
         var captures = new Dictionary<string, MicrophoneSession>();
         var clock = Stopwatch.StartNew();
         var nextPoll = TimeSpan.Zero;
@@ -38,6 +42,16 @@ internal static class DictationLoop
         {
             do
             {
+                var settings = getSettings();
+                if (pausing != settings.Pause)
+                {
+                    if (pausing)
+                        pause.Finish();
+                    else
+                        Try(() => ducker.Finish(true), ref playerError, log);
+                    pausing = settings.Pause;
+                    nextPoll = TimeSpan.Zero;
+                }
                 if (clock.Elapsed >= nextPoll)
                 {
                     var previous = captures;
@@ -51,16 +65,23 @@ internal static class DictationLoop
                     users = current;
                     // The user corrected a rule, so there is no end of dictation to wait for or fade from.
                     if (MicrophoneSessions.ExcludedInUse(previous, captures))
-                        Try(() => ducker.Finish(atOnce: true), ref playerError, log);
+                    {
+                        if (pausing) pause.Finish();
+                        else Try(() => ducker.Finish(true), ref playerError, log);
+                    }
                     nextPoll = clock.Elapsed + PollInterval;
                 }
-                Try(() => ducker.Update(active, clock.Elapsed), ref playerError, log);
-            } while ((command = wait(ducker.IsLowering ? LowerInterval
+                if (pausing)
+                    Try(() => pause.Update(active, clock.Elapsed, settings), ref playerError, log);
+                else
+                    Try(() => ducker.Update(active, clock.Elapsed), ref playerError, log);
+            } while ((command = wait(pause.Fast || ducker.IsLowering ? LowerInterval
                 : ducker.IsRestoring ? FadeInterval
                 : ducker.IsWaitingForPlayer ? PlayerInterval : PollInterval)) == LoopCommand.Continue);
         }
         finally
         {
+            pause.Finish();
             Try(() => ducker.Finish(atOnce: command != LoopCommand.TurnOff), ref playerError, log);
             Marshal.ReleaseComObject(devices);
         }

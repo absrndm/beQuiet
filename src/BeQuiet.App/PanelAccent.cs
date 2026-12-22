@@ -23,7 +23,9 @@ internal sealed class PanelAccent : IDisposable
     // 1 is violet and 0 is gray.
     public float Level { get; private set; }
 
-    public Color Color => Blend(theme.AccentOff, theme.Accent);
+    public static readonly Color Magenta = Color.FromArgb(224, 92, 230);
+    public bool Pause { get; set; }
+    public Color Color => Blend(theme.AccentOff, Pause ? Magenta : theme.Accent);
 
     public Color Rail => Blend(theme.RailOff, theme.Rail);
 

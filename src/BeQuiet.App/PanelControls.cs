@@ -102,20 +102,20 @@ internal sealed class FloorSlider : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(theme.Back);
-        PanelArt.At(e.Graphics, Zoom, 0, 7, g => PanelArt.SpeakerDown(g, theme.Text));
+        PanelArt.At(e.Graphics, Zoom, 0, 7, g => PanelArt.SpeakerDown(g, Enabled ? theme.Text : theme.AccentOff));
         PanelArt.At(e.Graphics, Zoom, Left0, 0, g =>
         {
             var x = ThumbRadius + (Width0 - 2 * ThumbRadius) * value / 100f;
             using var rail = PanelArt.RoundedRectangle(new(0, 14, Width0, 4), 2);
             using var fill = PanelArt.RoundedRectangle(new(0, 14, x, 4), 2);
-            using var railBrush = new SolidBrush(accent.Rail);
-            using var violet = new SolidBrush(accent.Color);
+            using var railBrush = new SolidBrush(Enabled ? accent.Rail : theme.RailOff);
+            using var violet = new SolidBrush(Enabled ? accent.Color : theme.AccentOff);
             using var thumb = new SolidBrush(theme.Thumb);
             using var border = new Pen(theme.ThumbLine);
             g.FillPath(railBrush, rail);
             g.FillPath(violet, fill);
             // A small mark on the right suggests that the volume drops to this point.
-            if (value <= 88)
+            if (Enabled && value <= 88)
                 using (var mark = PanelArt.Pen(accent.Color))
                     g.DrawLines(mark, [new PointF(x + 18.5f, 12), new(x + 14.5f, 16), new(x + 18.5f, 20)]);
             g.FillEllipse(thumb, x - 9.5f, 6.5f, 19, 19);
@@ -125,7 +125,7 @@ internal sealed class FloorSlider : Control
                 using (var ring = new Pen(theme.Text, 2))
                     g.DrawEllipse(ring, x - 11.5f, 4.5f, 23, 23);
         });
-        TextRenderer.DrawText(e.Graphics, $"{value}%", Font, ClientRectangle, theme.Text,
+        TextRenderer.DrawText(e.Graphics, Enabled ? $"{value}%" : "—", Font, ClientRectangle, Enabled ? theme.Text : theme.Muted,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 

@@ -39,10 +39,12 @@ Use Windows 11 and the .NET 10 SDK.
 
 ```powershell
 dotnet build
-dotnet run --project tests/BeQuiet.Simulation
+dotnet run --project tests/BeQuiet.Simulation -- --skip-registry
 ```
 
-The simulated checks cover the fade, dictation, worker, single instance, icon state, panel placement, time limits, settings file, startup entry and Start menu shortcut. They also cover a lost audio output, a closed player, failing media controls, the gap left by sleep and forced ends. They use a fake volume, never touch real audio and exit with code 0 when all pass.
+The simulated checks cover the fade, dictation, worker, single instance, icon state, panel placement, time limits, settings file and Start menu shortcut. They also cover a lost audio output, a closed player, failing media controls, the gap left by sleep and forced ends. They use a fake volume, never touch real audio and exit with code 0 when all pass.
+
+Omit `--skip-registry` only with explicit permission to run the startup entry tests. They create and delete the test key `HKCU\Software\BeQuiet.Simulation`.
 
 Open `src/BeQuiet.App/bin/Debug/net10.0-windows/beQuiet.exe` from File Explorer. An app started from a terminal can be closed along with it, which leaves no time to restore the volume.
 
@@ -56,13 +58,32 @@ The profile makes one executable of about 0.6 MB that uses the installed .NET 10
 
 Carrying .NET inside would make the file about 49 MB and put [part of it](https://github.com/dotnet/core/blob/main/license-information-windows.md) under the .NET Library License instead of MIT.
 
+### Release checklist
+
+1. Review [Unreleased](../CHANGELOG.md#unreleased) against the last release tag. Choose one version for the whole release using the [version rules](../AGENTS.md#privacy-and-releases). A new default should leave existing saved values intact. Document any required migration.
+2. Set `Version` in `src/BeQuiet.App/BeQuiet.App.csproj`. Move the release notes to a dated heading (`X.Y.Z - YYYY-MM-DD`) and keep an empty Unreleased section. Update the README if installation, permissions, network access or controls change.
+3. Build, run the simulated checks and publish the portable executable locally. Record any skipped checks. Verify that the executable's product version matches the project version.
+4. Check the Git identities, diff, release notes, screenshots and executable metadata against the privacy rules. Review the files to upload individually. Leave out debug symbols and local build logs.
+5. When publication is authorized, tag the verified commit as `vX.Y.Z` and attach the matching `beQuiet.exe` to its GitHub Release. Verify the published download matches the tested file. Use a new version for corrections so each tag identifies one build.
+
+## Playback modes and updates
+
+Run the portable executable with `--preview` to open the panel with the worker off, default settings in memory, no startup changes and no network check. Turning it on controls real playback.
+
+`DictationPause` holds session references only for the current dictation. A single matched player fades to zero before pausing and returns to its original volume while paused. Multiple players use direct commands. A manual restart observed after a confirmed pause releases that session. Closing the app resumes pending sessions. A forced termination loses the session references.
+
+`ReleaseUpdate` accepts stable vX.Y.Z releases with a beQuiet.exe asset and a SHA-256 digest. Trust rests on GitHub over HTTPS and the repository's publishing permissions. The digest checks integrity, not an independent publisher signature. The running file is renamed before replacement. An immediate launch failure restores the old file. The new process cleans up the backup after startup.
+
+- **Pause:** Dampen is the default. Pause only sessions that are playing. Resume only sessions beQuiet successfully paused and can still identify. Leave previously paused sessions alone. Keep separate timing settings for each mode.
+- **Updates:** Keep dictation fully functional offline. When enabled (the default), check GitHub Releases once at startup without blocking the app. Skip the check when offline. Do not retry, poll, install a service or send telemetry. Download and install only on request. Verify authenticity before replacing the executable and preserve settings.
+
 ## Dictation rules
 
 Any app that is not excluded and holds the microphone counts as dictation. The loop polls the active capture sessions every 250 ms. A browser process does not identify a tab.
 
 A player is selected only when exactly one app is playing and exactly one active session matches it. Packaged apps are matched by app ID and others by executable name. Apps that do not report to the Windows media controls are ignored, which keeps the sound cues of dictation apps from being selected.
 
-With the default settings, the player drops to 20% over 0.3 s. After the last capture ends, nothing changes for one second, and then the volume rises over three seconds. Dictating again before the end lowers it again and keeps the first original volume.
+With the default settings, the player drops to 15% over 0.2 s. After the last capture ends, the app waits 0.5 s and raises the volume over two seconds. Dictating again before the end lowers it again and keeps the first original volume.
 
 - A manual change lasts until the rise starts. Moving the volume during the rise stops it and keeps that value.
 - If the player stays paused for one second during dictation, its original volume returns at once, so a paused app is not left altered. Shorter pauses are ignored because some players report them between tracks.
@@ -82,7 +103,7 @@ The icon shows play while waiting, a microphone during dictation and a chevron t
 
 The panel is a plain window because a `ContextMenuStrip` keeps the arrow keys for itself. It closes when it loses the focus and follows the theme of the taskbar, not the one of the apps. Escape and the back button of the mouse go back one page at a time, and close the panel from the main one. Its tooltips let the mouse through, since Windows gives a normal one the focus when clicked, which would close the panel.
 
-The floor keeps the first focus, so a stray Space does not turn the app off. Holding the speaker icon for three seconds restores the default volume and times.
+In Dampen the floor keeps the first focus, so a stray Space does not turn the app off. Holding the speaker icon for three seconds restores the default volume and times.
 
 ### Settings
 

@@ -8,7 +8,8 @@ internal enum TrayState { Off, Media, Dictating, Returning }
 // dictation and a chevron that moves up while the media comes back. The disc turns gray when the app is off.
 internal static class TrayIcon
 {
-    private static readonly Color Violet = Color.FromArgb(91, 80, 214);
+    public static bool Pause { get; set; }
+    private static Color Disc => Pause ? PanelAccent.Magenta : Color.FromArgb(91, 80, 214);
 
     public static Icon Create(TrayState state)
     {
@@ -49,7 +50,7 @@ internal static class TrayIcon
         using var graphics = Graphics.FromImage(bitmap);
         PanelArt.At(graphics, size / 16f, 0, 0, g =>
         {
-            using var disc = new SolidBrush(state == TrayState.Off ? Color.FromArgb(128, 128, 128) : Violet);
+            using var disc = new SolidBrush(state == TrayState.Off ? Color.FromArgb(128, 128, 128) : Disc);
             g.FillEllipse(disc, 0, 0, 16, 16);
             switch (state)
             {
@@ -82,7 +83,7 @@ internal static class TrayIcon
         using var marks = new Bitmap(size, size);
         using (var graphics = Graphics.FromImage(marks))
         {
-            graphics.Clear(Violet);
+            graphics.Clear(Disc);
             PanelArt.At(graphics, size / 16f, 0, 0, g =>
             {
                 DrawChevron(g, distance * progress, up);
@@ -91,7 +92,7 @@ internal static class TrayIcon
         }
         var bitmap = new Bitmap(size, size);
         using var disc = Graphics.FromImage(bitmap);
-        using var violet = new SolidBrush(Violet);
+        using var violet = new SolidBrush(Disc);
         // Filling the inner circle with the drawing keeps the cut smooth, unlike a clip.
         using var window = new TextureBrush(marks);
         disc.SmoothingMode = SmoothingMode.AntiAlias;

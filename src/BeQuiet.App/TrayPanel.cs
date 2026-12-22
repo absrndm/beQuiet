@@ -9,9 +9,9 @@ internal sealed class TrayPanel : Form, IMessageFilter
 {
     private enum Page { Main, Settings, Apps, About, Licenses }
 
-    private const float PanelWidth = 320, MainHeight = 248, SettingsHeight = 156, AboutHeight = 123, LicensesHeight = 264, RowLeft = 15, FieldTop = 94, CaptionTop = 129;
+    private const float PanelWidth = 320, MainHeight = 288, SettingsHeight = 190, AboutHeight = 123, LicensesHeight = 264, RowLeft = 15, FieldTop = 134, CaptionTop = 169;
     private const float FieldWidth = 63, FieldHeight = 32, FieldSpacing = 113.5f;
-    private const float HeaderHeight = 44, FloorTop = 52;
+    private const float HeaderHeight = 44, FloorTop = 92;
     private const float MenuLeft = 5, MenuWidth = 310, MenuHeight = 34, AppsTop = 76, AppsFooter = 56;
     // Longer lists scroll.
     private const int MaxVisibleApps = 8;
@@ -20,6 +20,8 @@ internal sealed class TrayPanel : Form, IMessageFilter
     private readonly Action<DictationSettings> onChange;
     private readonly Func<IEnumerable<string>> findMicrophoneApps;
     private readonly Func<bool> isInStartMenu;
+    private readonly Button dampen = new(), pause = new(), update = new();
+    private readonly MenuRow checks;
     private readonly PowerSwitch power;
     private readonly FloorSlider floor;
     private readonly TimeField[] times;
@@ -44,7 +46,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
     // The microphone apps are looked up each time the excluded apps open.
     public TrayPanel(PanelTheme theme, DictationSettings settings, bool enabled, bool startsWithWindows,
         Func<IEnumerable<string>> findMicrophoneApps, Action<DictationSettings> onChange, Action onToggle,
-        Action onToggleStartup, Func<bool> isInStartMenu, Action onAddToStartMenu, Action onExit)
+        Action onToggleStartup, Func<bool> isInStartMenu, Action onAddToStartMenu, Action onExit, Action install)
     {
         this.theme = theme;
         this.settings = settings;
@@ -60,14 +62,24 @@ internal sealed class TrayPanel : Form, IMessageFilter
         DoubleBuffered = true;
         BackColor = theme.Back;
 
-        accent = new PanelAccent(theme, enabled, ShowAccent);
+        accent = new PanelAccent(theme, enabled, ShowAccent) { Pause = settings.Pause };
+        ConfigureButton(dampen, "Dampen", () => SelectMode(false));
+        ConfigureButton(pause, "Pause", () => SelectMode(true));
+        dampen.Paint += RoundOuterCorners;
+        pause.Paint += RoundOuterCorners;
+        ConfigureButton(update, "↓ Update", install);
+        checks = new MenuRow(theme, "Check for updates on startup", ToggleChecks, RowMark.Switch);
+        checks.SetChecked(settings.CheckUpdates);
         power = new PowerSwitch(theme, accent, enabled, onToggle);
         floor = new FloorSlider(theme, accent, settings.Floor, value => Change(this.settings with { Floor = value }), ResetValues);
         times =
         [
-            new(theme, accent, "Fade down", DictationSettings.FadeDownRange, settings.FadeDown, value => Change(this.settings with { FadeDown = value })),
-            new(theme, accent, "Wait before fading up", DictationSettings.WaitRange, settings.Wait, value => Change(this.settings with { Wait = value })),
-            new(theme, accent, "Fade up", DictationSettings.FadeUpRange, settings.FadeUp, value => Change(this.settings with { FadeUp = value }))
+            new(theme, accent, "Fade down", DictationSettings.FadeDownRange, settings.Pause ? settings.PauseDown : settings.FadeDown,
+                value => Change(this.settings.Pause ? this.settings with { PauseDown = value } : this.settings with { FadeDown = value })),
+            new(theme, accent, "Wait before fading up", DictationSettings.WaitRange, settings.Pause ? settings.PauseWait : settings.Wait,
+                value => Change(this.settings.Pause ? this.settings with { PauseWait = value } : this.settings with { Wait = value })),
+            new(theme, accent, "Fade up", DictationSettings.FadeUpRange, settings.Pause ? settings.PauseUp : settings.FadeUp,
+                value => Change(this.settings.Pause ? this.settings with { PauseUp = value } : this.settings with { FadeUp = value }))
         ];
         settingsRow = new MenuRow(theme, "Settings", OpenSettings, RowMark.Open);
         exitRow = new MenuRow(theme, "Exit", onExit);
@@ -99,8 +111,11 @@ internal sealed class TrayPanel : Form, IMessageFilter
                 Controls.Add(control);
             }
 
+        Controls.Add(update);
+        update.Visible = false;
+        floor.Enabled = !settings.Pause;
         tips.SetToolTip(floor, "Media volume while you dictate. Quieter media is left alone.");
-        tips.SetToolTip(appsRow, "Apps that can use the microphone without lowering the media");
+        tips.SetToolTip(appsRow, "Apps that can use the microphone without triggering beQuiet");
         foreach (var (time, tip) in times.Zip(["Fade down when you start dictating", "Wait after you stop dictating", "Fade back up"]))
         {
             tips.SetToolTip(time, tip);
@@ -109,8 +124,62 @@ internal sealed class TrayPanel : Form, IMessageFilter
         DescribeSwitch();
         ApplyZoom(1);
         // Otherwise the switch gets the focus, and a stray Space would turn the app off.
-        ActiveControl = floor;
+        ActiveControl = settings.Pause ? pause : floor;
+        ShowAccent();
         Application.AddMessageFilter(this);
+    }
+
+    private void ConfigureButton(Button button, string label, Action action)
+    {
+        button.Text = label;
+        button.FlatStyle = FlatStyle.Flat;
+        button.FlatAppearance.BorderSize = 0;
+        button.FlatAppearance.MouseOverBackColor = theme.Hover;
+        button.ForeColor = theme.Text;
+        button.Click += (_, _) => action();
+    }
+
+    private void RoundOuterCorners(object? sender, PaintEventArgs e)
+    {
+        var button = (Button)sender!;
+        var radius = 5 * zoom;
+        // Extend the inner corners past the shared edge so the two halves meet squarely.
+        var bounds = new RectangleF(button == dampen ? 0 : -radius, 0, button.Width + radius, button.Height);
+        using var corners = PanelArt.RoundedRectangle(bounds, radius);
+        corners.AddRectangle(RectangleF.Inflate(bounds, 1, 1));
+        using var background = new SolidBrush(theme.Back);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        e.Graphics.FillPath(background, corners);
+    }
+
+    private void SelectMode(bool value)
+    {
+        if (settings.Pause == value)
+            return;
+        foreach (var time in times)
+            time.Commit();
+        Change(settings with { Pause = value });
+        accent.Pause = value;
+        floor.Enabled = !value;
+        times[0].SetValue(value ? settings.PauseDown : settings.FadeDown);
+        times[1].SetValue(value ? settings.PauseWait : settings.Wait);
+        times[2].SetValue(value ? settings.PauseUp : settings.FadeUp);
+        ShowAccent();
+    }
+
+    private void ToggleChecks()
+    {
+        Change(settings with { CheckUpdates = !settings.CheckUpdates });
+        checks.SetChecked(settings.CheckUpdates);
+    }
+
+    private bool available;
+    public void ShowUpdate(bool ready, bool busy)
+    {
+        available = ready;
+        update.Visible = page == Page.Main && ready && settings.CheckUpdates;
+        update.Enabled = !busy;
+        update.Text = busy ? "Updating…" : "↓ Update";
     }
 
     protected override CreateParams CreateParams
@@ -133,6 +202,8 @@ internal sealed class TrayPanel : Form, IMessageFilter
         accent.Turn(value, animate: Visible && page == Page.Main);
     }
 
+    public void DisableSystemChanges() => startupRow.Enabled = startMenuRow.Enabled = false;
+
     public void SetStartsWithWindows(bool value) => startupRow.SetChecked(value);
 
     private void DescribeSwitch() => tips.SetToolTip(power,
@@ -143,6 +214,13 @@ internal sealed class TrayPanel : Form, IMessageFilter
     {
         Invalidate(Scaled(0, 0, PanelWidth, HeaderHeight));
         Invalidate(Scaled(0, CaptionTop, PanelWidth, 20));
+        foreach (var button in new[] { dampen, pause })
+        {
+            bool selected = settings.Pause == (button == pause);
+            button.BackColor = selected ? accent.Color : theme.Field;
+            button.ForeColor = selected ? (accent.Color.GetBrightness() > 0.55f ? Color.Black : Color.White) : theme.Text;
+            button.FlatAppearance.MouseOverBackColor = selected ? accent.Color : theme.Hover;
+        }
         power.Invalidate();
         floor.Invalidate();
         foreach (var time in times)
@@ -208,6 +286,9 @@ internal sealed class TrayPanel : Form, IMessageFilter
         foreach (var row in Controls.OfType<MenuRow>())
             row.Zoom = zoom;
         power.Bounds = Scaled(257, 6, 56, 32);
+        dampen.Bounds = Scaled(RowLeft, 52, 145, 32);
+        pause.Bounds = Scaled(160, 52, 145, 32);
+        update.Bounds = Scaled(151, 6, 102, 32);
         floor.Bounds = Scaled(RowLeft, FloorTop, 290, 32);
         for (int i = 0; i < times.Length; i++)
         {
@@ -215,14 +296,15 @@ internal sealed class TrayPanel : Form, IMessageFilter
             times[i].Bounds = Scaled(RowLeft + FieldSpacing * i, FieldTop, FieldWidth, FieldHeight);
             times[i].PerformLayout();
         }
-        settingsRow.Bounds = Scaled(MenuLeft, 166, MenuWidth, MenuHeight);
-        exitRow.Bounds = Scaled(MenuLeft, 209, MenuWidth, MenuHeight);
+        settingsRow.Bounds = Scaled(MenuLeft, 206, MenuWidth, MenuHeight);
+        exitRow.Bounds = Scaled(MenuLeft, 249, MenuWidth, MenuHeight);
 
         settingsBack.Bounds = appsBack.Bounds = aboutBack.Bounds = licensesBack.Bounds = Scaled(MenuLeft, 5, MenuWidth, MenuHeight);
         startupRow.Bounds = Scaled(MenuLeft, 49, MenuWidth, MenuHeight);
-        startMenuRow.Bounds = Scaled(MenuLeft, 83, MenuWidth, MenuHeight);
-        appsRow.Bounds = Scaled(MenuLeft, 83 + StartMenuHeight, MenuWidth, MenuHeight);
-        aboutRow.Bounds = Scaled(MenuLeft, 117 + StartMenuHeight, MenuWidth, MenuHeight);
+        checks.Bounds = Scaled(MenuLeft, 83, MenuWidth, MenuHeight);
+        startMenuRow.Bounds = Scaled(MenuLeft, 117, MenuWidth, MenuHeight);
+        appsRow.Bounds = Scaled(MenuLeft, 117 + StartMenuHeight, MenuWidth, MenuHeight);
+        aboutRow.Bounds = Scaled(MenuLeft, 151 + StartMenuHeight, MenuWidth, MenuHeight);
         licensesRow.Bounds = Scaled(MenuLeft, 49, MenuWidth, MenuHeight);
         licenses.Bounds = Scaled(RowLeft, 54, PanelWidth - RowLeft - MenuLeft, LicensesHeight - 64);
 
@@ -242,8 +324,8 @@ internal sealed class TrayPanel : Form, IMessageFilter
 
     private Control[] ControlsOf(Page shown) => shown switch
     {
-        Page.Main => [power, floor, .. times, settingsRow, exitRow],
-        Page.Settings => offersStartMenu ? [settingsBack, startupRow, startMenuRow, appsRow, aboutRow] : [settingsBack, startupRow, appsRow, aboutRow],
+        Page.Main => [power, dampen, pause, floor, .. times, settingsRow, exitRow],
+        Page.Settings => offersStartMenu ? [settingsBack, startupRow, checks, startMenuRow, appsRow, aboutRow] : [settingsBack, startupRow, checks, appsRow, aboutRow],
         Page.About => [aboutBack, licensesRow],
         Page.Licenses => [licensesBack, licenses],
         _ => [appsBack, appList]
@@ -334,6 +416,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
     {
         var previous = page;
         page = next;
+        update.Visible = next == Page.Main && available && settings.CheckUpdates;
         // Shows the new page before hiding the old one, so the focus always has somewhere to go.
         foreach (var control in ControlsOf(next))
             control.Visible = true;
@@ -392,16 +475,16 @@ internal sealed class TrayPanel : Form, IMessageFilter
         base.OnPaint(e);
         var appsBottom = appList.Bottom / zoom;
         using var line = new SolidBrush(theme.Line);
-        foreach (var y in page switch { Page.Main => (float[])[HeaderHeight, 161, 204], Page.Settings or Page.Licenses => [HeaderHeight], Page.About => [HeaderHeight, 88], _ => [HeaderHeight, appsBottom + 5] })
+        foreach (var y in page switch { Page.Main => (float[])[HeaderHeight, 201, 244], Page.Settings or Page.Licenses => [HeaderHeight], Page.About => [HeaderHeight, 88], _ => [HeaderHeight, appsBottom + 5] })
             e.Graphics.FillRectangle(line, 0, (int)Math.Round(y * zoom), Width, Math.Max(1, (int)zoom));
 
         if (page == Page.Apps)
         {
-            DrawNote(e.Graphics, 52, 20, "Checked apps never lower the media.");
+            DrawNote(e.Graphics, 52, 20, "Checked apps never trigger beQuiet.");
             DrawFooter(e.Graphics, appsBottom + 5, "Is an app missing? Use the microphone in it and open this list again.");
         }
         if (page == Page.About)
-            DrawFooter(e.Graphics, 88, "Designed and Vibed by", "ABSRNDM");
+            DrawFooter(e.Graphics, 88, $"beQuiet {Application.ProductVersion}", "Designed and Vibed by ABSRNDM");
         if (page != Page.Main)
             return;
 

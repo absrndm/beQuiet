@@ -71,6 +71,23 @@ internal interface IMediaSession
     void TryGetMediaPropertiesAsync();
     void GetTimelineProperties();
     IMediaPlaybackInfo GetPlaybackInfo();
+    [return: MarshalAs(UnmanagedType.IUnknown)]
+    object TryPlayAsync();
+    [return: MarshalAs(UnmanagedType.IUnknown)]
+    object TryPauseAsync();
+}
+
+// IAsyncOperation<Boolean>.
+[ComImport, Guid("CDB5EFB3-5788-509D-9BE1-71CCB8A3362A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMediaCommand
+{
+    void GetIids();
+    void GetRuntimeClassName();
+    void GetTrustLevel();
+    void SetCompleted();
+    void GetCompleted();
+    [return: MarshalAs(UnmanagedType.U1)]
+    bool GetResults();
 }
 
 [ComImport, Guid("94B4B6CF-E8BA-51AD-87A7-C10ADE106127"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -146,6 +163,57 @@ internal sealed class MediaControls : IDisposable
             Marshal.ReleaseComObject(sessions);
         }
         return result;
+    }
+
+    // Keep the actual session while paused. App IDs alone cannot distinguish browser tabs.
+    public List<PlaybackControl> Playing()
+    {
+        var result = new List<PlaybackControl>();
+        var sessions = manager.GetSessions();
+        try
+        {
+            var count = sessions.GetSize();
+            for (uint i = 0; i < count; i++)
+            {
+                try
+                {
+                    var session = sessions.GetAt(i);
+                    if (Status(session) == 4)
+                        result.Add(new(session, () => Status(session), play => Send(session, play), TakeString(session.GetSourceAppUserModelId())));
+                }
+                catch (COMException) { } // A player closed during enumeration.
+            }
+        }
+        finally { Marshal.ReleaseComObject(sessions); }
+        return result;
+    }
+
+    private static int Status(IMediaSession session)
+    {
+        var info = session.GetPlaybackInfo();
+        try { return info.GetPlaybackStatus(); }
+        finally { Marshal.ReleaseComObject(info); }
+    }
+
+    private static bool Send(IMediaSession session, bool play)
+    {
+        var operation = play ? session.TryPlayAsync() : session.TryPauseAsync();
+        try
+        {
+            var info = (IAsyncInfo)operation;
+            var deadline = Environment.TickCount64 + 750;
+            while (info.GetStatus() == 0)
+            {
+                if (Environment.TickCount64 >= deadline)
+                {
+                    info.Cancel();
+                    return false;
+                }
+                Thread.Sleep(10);
+            }
+            return info.GetStatus() == 1 && ((IMediaCommand)operation).GetResults();
+        }
+        finally { Marshal.ReleaseComObject(operation); }
     }
 
     public void Dispose()

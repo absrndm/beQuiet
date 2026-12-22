@@ -3,6 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Keep the local PDB path out of the portable executable. -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
     <Nullable>enable</Nullable>
   </PropertyGroup>
 

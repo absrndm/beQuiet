@@ -191,25 +191,28 @@ Thread.Sleep(50); player.Sets.Clear(); worker.Dispose(); worker.Dispose();
 Check("exit waits for a one step restore and twice is safe", player.Level == 1f && player.Sets.Count == 1);
 
 // Start with Windows, in a registry key of its own that is deleted at the end.
-const string testRoot = @"Software\BeQuiet.Simulation"; var registry = Microsoft.Win32.Registry.CurrentUser; registry.DeleteSubKeyTree(testRoot, false);
-var startup = new StartupEntry(@"C:\Some folder\BeQuiet.exe", testRoot); var elsewhere = new StartupEntry(@"D:\BeQuiet.exe", testRoot);
-Check("starting with Windows is off at first and turning it off is safe", !startup.IsOn); startup.Set(false);
-startup.Set(true); using (var run = registry.OpenSubKey(testRoot + @"\Run")!) Check("turning it on saves the quoted path", startup.IsOn && run.GetValue("BeQuiet") is "\"C:\\Some folder\\BeQuiet.exe\"");
-Check("a copy in another folder sees it off", !elsewhere.IsOn); elsewhere.Set(true); Check("and takes over when turned on", elsewhere.IsOn && !startup.IsOn); startup.Set(true);
-using (var approved = registry.CreateSubKey(testRoot + @"\Explorer\StartupApproved\Run"))
+if (!args.Contains("--skip-registry"))
 {
-    approved.SetValue("BeQuiet", new byte[] { 2, 0, 0 }); var allowed = startup.IsOn; approved.SetValue("BeQuiet", new byte[] { 3, 0, 0 });
-    Check("turning it off in Task Manager is respected", allowed && !startup.IsOn); startup.Set(true); Check("and turning it on here wins", startup.IsOn && approved.GetValue("BeQuiet") is null);
+    const string testRoot = @"Software\BeQuiet.Simulation"; var registry = Microsoft.Win32.Registry.CurrentUser; registry.DeleteSubKeyTree(testRoot, false);
+    var startup = new StartupEntry(@"C:\Some folder\BeQuiet.exe", testRoot); var elsewhere = new StartupEntry(@"D:\BeQuiet.exe", testRoot);
+    Check("starting with Windows is off at first and turning it off is safe", !startup.IsOn); startup.Set(false);
+    startup.Set(true); using (var run = registry.OpenSubKey(testRoot + @"\Run")!) Check("turning it on saves the quoted path", startup.IsOn && run.GetValue("BeQuiet") is "\"C:\\Some folder\\BeQuiet.exe\"");
+    Check("a copy in another folder sees it off", !elsewhere.IsOn); elsewhere.Set(true); Check("and takes over when turned on", elsewhere.IsOn && !startup.IsOn); startup.Set(true);
+    using (var approved = registry.CreateSubKey(testRoot + @"\Explorer\StartupApproved\Run"))
+    {
+        approved.SetValue("BeQuiet", new byte[] { 2, 0, 0 }); var allowed = startup.IsOn; approved.SetValue("BeQuiet", new byte[] { 3, 0, 0 });
+        Check("turning it off in Task Manager is respected", allowed && !startup.IsOn); startup.Set(true); Check("and turning it on here wins", startup.IsOn && approved.GetValue("BeQuiet") is null);
+    }
+    // Moving the app. The entry follows only when the program it names is gone.
+    string runValue() { using var run = registry.OpenSubKey(testRoot + @"\Run")!; return (string)run.GetValue("BeQuiet")!; }
+    var olderExe = Path.GetTempFileName(); var older = new StartupEntry(olderExe, testRoot);
+    older.Set(true); elsewhere.FollowMove(); Check("a copy that is still there keeps starting with Windows", older.IsOn);
+    File.Delete(olderExe); elsewhere.FollowMove(); Check("a moved app keeps starting with Windows", elsewhere.IsOn && runValue() == "\"D:\\BeQuiet.exe\"");
+    older.Set(true); using (var approved = registry.CreateSubKey(testRoot + @"\Explorer\StartupApproved\Run")) approved.SetValue("BeQuiet", new byte[] { 3, 0, 0, 0 }); elsewhere.FollowMove();
+    Check("and stays off if Task Manager turned it off", !elsewhere.IsOn && runValue() == "\"D:\\BeQuiet.exe\"");
+    startup.Set(false); elsewhere.FollowMove(); Check("an app that never started with Windows stays that way", !elsewhere.IsOn);
+    startup.Set(false); using (var run = registry.OpenSubKey(testRoot + @"\Run")!) Check("turning it off leaves nothing behind", !startup.IsOn && run.ValueCount == 0); registry.DeleteSubKeyTree(testRoot);
 }
-// Moving the app. The entry follows only when the program it names is gone.
-string runValue() { using var run = registry.OpenSubKey(testRoot + @"\Run")!; return (string)run.GetValue("BeQuiet")!; }
-var olderExe = Path.GetTempFileName(); var older = new StartupEntry(olderExe, testRoot);
-older.Set(true); elsewhere.FollowMove(); Check("a copy that is still there keeps starting with Windows", older.IsOn);
-File.Delete(olderExe); elsewhere.FollowMove(); Check("a moved app keeps starting with Windows", elsewhere.IsOn && runValue() == "\"D:\\BeQuiet.exe\"");
-older.Set(true); using (var approved = registry.CreateSubKey(testRoot + @"\Explorer\StartupApproved\Run")) approved.SetValue("BeQuiet", new byte[] { 3, 0, 0, 0 }); elsewhere.FollowMove();
-Check("and stays off if Task Manager turned it off", !elsewhere.IsOn && runValue() == "\"D:\\BeQuiet.exe\"");
-startup.Set(false); elsewhere.FollowMove(); Check("an app that never started with Windows stays that way", !elsewhere.IsOn);
-startup.Set(false); using (var run = registry.OpenSubKey(testRoot + @"\Run")!) Check("turning it off leaves nothing behind", !startup.IsOn && run.ValueCount == 0); registry.DeleteSubKeyTree(testRoot);
 
 // Start menu shortcut, in a temporary folder of its own. Windows needs an STA thread for it.
 var menu = Path.Combine(Path.GetTempPath(), $"BeQuiet.Simulation.{Guid.NewGuid():N}"); var lnk = Path.Combine(menu, "beQuiet.lnk"); Exception? menuError = null;
@@ -237,7 +240,7 @@ first?.Dispose(); using (var next = SingleInstance.TryAcquire(name)) Check("and 
 var sizes = new (int Width, int Height)[] { (800, 600), (1024, 600), (1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (3440, 1440), (3840, 2160), (1080, 1920) };
 // The main page and the longest list of apps, with the screen height that each one needs, both at 100%.
 // Next to a taskbar on the left, they also need a width of 368.
-var pages = new (int Height, int Screen)[] { (248, 320), (404, 460) };
+var pages = new (int Height, int Screen)[] { (288, 344), (404, 460) };
 int placed = 0, outside = 0, offCenter = 0, tooBig = 0, unexpected = 0;
 foreach (var (page, needed) in pages)
 foreach (var (width, height) in sizes)
@@ -263,7 +266,7 @@ Check("only very small screens or very large scales cut the panel", tooBig > 0 &
 
 // Settings from the panel.
 var defaults = new DictationSettings();
-Check("defaults are 20%, 0.3 s, 1 s and 3 s", (defaults.Floor, defaults.FadeDown, defaults.Wait, defaults.FadeUp) == (20, 0.3m, 1m, 3m));
+Check("defaults are 15%, 0.2 s, 0.5 s and 2 s", (defaults.Floor, defaults.FadeDown, defaults.Wait, defaults.FadeUp) == (15, 0.2m, 0.5m, 2m));
 Check("every time goes up to 10 s", new[] { DictationSettings.FadeDownRange, DictationSettings.WaitRange, DictationSettings.FadeUpRange }.All(range => range.Clamp(99) == 10));
 Check("times move in steps of 0.1 s", DictationSettings.FadeDownRange.Step(0.4m, 1) == 0.5m && DictationSettings.FadeDownRange.Step(0.1m, -1) == 0.1m);
 var whole = DictationSettings.WaitRange;
@@ -295,14 +298,87 @@ Check("an app without a name is never classified", new MicrophoneSession(null, 1
 // Settings file, in a temporary folder of its own.
 var folder = Path.Combine(Path.GetTempPath(), $"BeQuiet.Simulation.{Guid.NewGuid():N}"); var file = Path.Combine(folder, "inner", "settings.json");
 Check("a missing file gives the defaults", SettingsFile.Load(file) == defaults);
-var custom = new DictationSettings { Floor = 35, FadeDown = 2.5m, Wait = 0, FadeUp = 10, ExcludedApps = ["slack", "Zoom"] }; SettingsFile.Save(file, custom); SettingsFile.Save(file, custom);
+var custom = new DictationSettings { Pause = true, CheckUpdates = false, PauseDown = 1.2m, PauseWait = 3, PauseUp = 4, Floor = 35, FadeDown = 2.5m, Wait = 0, FadeUp = 10, ExcludedApps = ["slack", "Zoom"] }; SettingsFile.Save(file, custom); SettingsFile.Save(file, custom);
 Check("saved settings come back", SettingsFile.Load(file) == custom && Directory.GetFiles(Path.GetDirectoryName(file)!).Length == 1);
 File.WriteAllText(file, "{ \"floor\": 500, \"fadeDown\": -3, \"wait\": 2.26, \"unknown\": true }"); Check("values outside the limits are adjusted and missing ones use the default", SettingsFile.Load(file) == new DictationSettings { Floor = 100, FadeDown = 0.1m, Wait = 2.3m });
 SettingsFile.Save(file, none); Check("excluding nothing is saved too", SettingsFile.Load(file) == none);
 File.WriteAllText(file, "{ \"excludedApps\": [\" Slack.exe \", null, \"\", \"slack\", \"Discord\"] }"); Check("app names written by hand are cleaned up", SettingsFile.Load(file).ExcludedApps.SequenceEqual(["Discord", "Slack"]));
 File.WriteAllText(file, "{ \"excludedApps\": null }"); Check("and a missing list gives the default apps", SettingsFile.Load(file) == defaults);
 Check("a damaged file gives the defaults", new[] { "", "{", "null", "[]", "{ \"floor\": \"x\" }", "{ \"wait\": 1e99 }" }.All(text => { File.WriteAllText(file, text); return SettingsFile.Load(file) == defaults; }));
+Check("new features default to Dampen with update checks", !defaults.Pause && defaults.CheckUpdates);
+File.WriteAllText(file, "{ \"floor\": 21, \"wait\": 0.7 }");
+Check("old settings keep their values", SettingsFile.Load(file) == defaults with { Floor = 21, Wait = 0.7m });
+
+var transport = new Transport();
+var second = new Transport();
+var stopped = new Transport { Status = 5 };
+var rejected = new Transport { Reject = true };
+var controls = new[] { transport, second, stopped, rejected };
+var pauseMode = new DictationPause(() => controls.Where(t => t.Status == 4).Select(t => t.Control()).ToList(),
+    () => throw new Exception("multiple players"), null, new());
+pauseMode.Update(true, S(0), defaults);
+Check("pause all playing sessions", transport.Status == 5 && second.Status == 5 && stopped.Commands == 0);
+pauseMode.Update(false, S(1), defaults);
+pauseMode.Update(true, S(1.3), defaults);
+pauseMode.Update(false, S(2), defaults);
+pauseMode.Update(false, S(2.49), defaults);
+Check("another dictation resets the wait", transport.Commands == 1 && rejected.Commands == 1);
+second.Status = 4;
+pauseMode.Update(false, S(2.5), defaults);
+Check("resume only successful pauses still paused", transport.Status == 4 && second.Commands == 1 && stopped.Commands == 0 && rejected.Commands == 1);
+
+var audio = new Fake { Level = 0.8f };
+pauseMode = new DictationPause(() => transport.Status == 4 ? [transport.Control()] : [],
+    () => new Player("music", audio, ""), null, new());
+void TickPause(bool talk, double time) => pauseMode.Update(talk, S(time), defaults);
+TickPause(true, 0); TickPause(true, 0.1);
+Check("a single matched player fades down", Near(audio.Level, 0.4));
+TickPause(true, 0.2);
+Check("paused volume is restored", transport.Status == 5 && Near(audio.Level, 0.8));
+TickPause(false, 1); TickPause(false, 1.5); TickPause(false, 2.5);
+Check("resuming fades in", transport.Status == 4 && Near(audio.Level, 0.4));
+TickPause(false, 3.5);
+Check("pause fade ends at original", Near(audio.Level, 0.8));
+TickPause(true, 4); TickPause(true, 4.3); pauseMode.Finish();
+Check("switching mode resumes immediately", transport.Status == 4 && Near(audio.Level, 0.8));
+TickPause(true, 5); TickPause(true, 5.1); TickPause(false, 5.11); pauseMode.Finish();
+Check("short dictation leaves playback intact", transport.Status == 4 && Near(audio.Level, 0.8));
+
+TickPause(true, 6); TickPause(true, 6.3);
+transport.Status = 4;
+TickPause(true, 6.6);
+transport.Status = 5;
+pauseMode.Finish();
+Check("manual play followed by pause stays paused", transport.Status == 5);
+
+// Exercise the update path using only temporary files and a fake launch.
+var payload = new byte[] { 1, 2, 3 };
+var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload));
+var metadata = System.Text.Json.JsonSerializer.Serialize(new { tag_name = "v1.2.0", draft = false, prerelease = false,
+    assets = new[] { new { name = "beQuiet.exe", digest = "sha256:" + digest } } });
+var release = ReleaseUpdate.Parse(metadata, new Version(1, 1, 0))!;
+Check("only newer stable versions with a digest", release.Matches(payload) && !release.Matches([0])
+    && ReleaseUpdate.Parse(metadata, new Version(1, 2, 0)) == null
+    && ReleaseUpdate.Parse(metadata.Replace("sha256:", "other:"), new Version(1, 0, 0)) == null
+    && ReleaseUpdate.Parse(metadata.Replace("false", "true"), new Version(1, 0, 0)) == null);
+File.WriteAllText(file, "original");
+try { release.Replace(file, payload, _ => throw new IOException()); } catch (IOException) { }
+Check("a failed restart rolls back", File.ReadAllText(file) == "original");
+release.Replace(file, payload, id => Check("backup exists until restart", File.ReadAllText($"{file}.{id}.old") == "original"));
+Check("update preserves the path", release.Matches(File.ReadAllBytes(file)));
 Directory.Delete(folder, recursive: true);
+
+class Transport
+{
+    public int Status = 4, Commands;
+    public bool Reject;
+    public PlaybackControl Control() => new(this, () => Status, play =>
+    {
+        Commands++;
+        if (!Reject) Status = play ? 4 : 5;
+        return !Reject;
+    }, "music");
+}
 
 class Fake : ISimpleAudioVolume
 {

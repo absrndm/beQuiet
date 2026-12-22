@@ -8,16 +8,25 @@ internal sealed record DictationSettings
 
     public static readonly IReadOnlyList<string> DefaultExcludedApps = ["Discord", "ms-teams", "Teams", "Zoom"];
 
+    public bool Pause { get; init; }
+    public bool CheckUpdates { get; init; } = true;
+    public decimal PauseDown { get; init; } = 0.2m;
+    public decimal PauseWait { get; init; } = 0.5m;
+    public decimal PauseUp { get; init; } = 2;
+
     // Percentage of the player's volume to drop to.
-    public int Floor { get; init; } = 20;
-    public decimal FadeDown { get; init; } = 0.3m;
-    public decimal Wait { get; init; } = 1;
-    public decimal FadeUp { get; init; } = 3;
+    public int Floor { get; init; } = 15;
+    public decimal FadeDown { get; init; } = 0.2m;
+    public decimal Wait { get; init; } = 0.5m;
+    public decimal FadeUp { get; init; } = 2;
     // Process names of the apps that can use the microphone without lowering the player.
     public IReadOnlyList<string> ExcludedApps { get; init; } = DefaultExcludedApps;
 
     public DictationSettings WithinLimits() => this with
     {
+        PauseDown = FadeDownRange.Clamp(PauseDown),
+        PauseWait = WaitRange.Clamp(PauseWait),
+        PauseUp = FadeUpRange.Clamp(PauseUp),
         Floor = Math.Clamp(Floor, 0, 100),
         FadeDown = FadeDownRange.Clamp(FadeDown),
         Wait = WaitRange.Clamp(Wait),
@@ -41,6 +50,8 @@ internal sealed record DictationSettings
     // Records compare lists by reference, so this compares the names.
     public bool Equals(DictationSettings? other) => other is not null
         && (Floor, FadeDown, Wait, FadeUp) == (other.Floor, other.FadeDown, other.Wait, other.FadeUp)
+        && (Pause, CheckUpdates, PauseDown, PauseWait, PauseUp) ==
+            (other.Pause, other.CheckUpdates, other.PauseDown, other.PauseWait, other.PauseUp)
         && ExcludedApps.SequenceEqual(other.ExcludedApps);
 
     public override int GetHashCode() => HashCode.Combine(Floor, FadeDown, Wait, FadeUp);

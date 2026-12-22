@@ -1,6 +1,6 @@
 # beQuiet
 
-Your music turns itself down while you dictate.
+Turn down or pause your media while you dictate.
 
 beQuiet is a small Windows 11 tray app. When an app starts using your microphone, it fades down Spotify, YouTube or the podcast you have on. When you end dictation and the app releases the microphone, the volume comes back. It's automatic audio ducking for voice typing and speech to text, made for dictating prompts to Claude Code, Codex and other AI tools.
 
@@ -8,6 +8,7 @@ beQuiet is a small Windows 11 tray app. When an app starts using your microphone
 
 ## Features
 
+- Pauses playing media and resumes the sessions it paused in **Pause** mode.
 - Keeps the music low while the microphone is in use, even if you pause to think.
 - Lets you set how low the volume drops and how long it takes to go down and come back.
 - Ignores chat apps such as Discord, Teams and Zoom, and any other app you choose.
@@ -26,7 +27,11 @@ The executable isn't signed, so Windows may say that it protected your PC the fi
 
 ## Usage
 
-Right-click the tray icon to open the panel. The slider sets how low the media goes, and the times below it set the fade down, the wait after the microphone is released and the fade up. By default, the media drops to 20%, waits one second and comes back over three.
+Right-click the tray icon to open the panel. Choose **Dampen** (the default) or **Pause**. Each mode remembers its own times.
+
+**Pause** pauses all playing sessions that support Windows media controls. It waits after dictation and resumes only the sessions it paused. The volume slider is disabled. Fades apply when one player has a clear audio match. Otherwise playback pauses and resumes directly.
+
+In **Dampen**, the slider sets how low the media goes, and the times below it set the fade down, the wait after the microphone is released and the fade up. By default, the media drops to 15% over 0.2 seconds, waits 0.5 seconds after the microphone is released and returns to its original volume over two seconds.
 
 The switch at the top turns beQuiet off. If you move the player's volume while dictating, it stays there until the microphone is released and then returns to where it was before.
 
@@ -38,7 +43,11 @@ In **Settings** you can:
 
 ## Portable use
 
-Your settings are saved in `%LOCALAPPDATA%\beQuiet`, not next to the executable. If you move the file, open it once from the new folder to update its startup entry and Start menu shortcut. To update beQuiet, exit it and replace the file.
+Your settings are saved in `%LOCALAPPDATA%\beQuiet`, not next to the executable. If you move the file, open it once from the new folder to update its startup entry and Start menu shortcut. To update manually, exit beQuiet and replace the file.
+
+The portable app checks GitHub Releases once when it starts, if online. You can turn off **Check for updates on startup** in **Settings**. GitHub receives the request and your IP address. Dictation works without internet. There are no periodic checks or background services.
+
+When a newer version is available, click **Update** to download it, check its SHA-256 digest against GitHub and restart in the same folder. The folder must be writable.
 
 To remove it, turn off **Start with the system**, choose **Exit** and delete the executable, the settings folder and the Start menu shortcut.
 
@@ -46,7 +55,7 @@ To remove it, turn off **Start with the system**, choose **Exit** and delete the
 
 beQuiet works with players that report to the Windows media controls. It has been tested with Spotify from the Microsoft Store and YouTube in Chrome.
 
-- If two apps are playing at once, beQuiet leaves both alone.
+- In Dampen, if two apps are playing at once, beQuiet leaves both alone.
 - A browser counts as a single player, so all its tabs are lowered together.
 - A call or voice message in a browser tab counts as dictation.
 - If the media drops too much, Windows may be lowering it too. Choose **Do nothing** in the Communications tab of the Windows sound settings.
@@ -63,7 +72,7 @@ You need Windows 11 and the .NET 10 SDK.
 
 ```powershell
 dotnet build
-dotnet run --project tests/BeQuiet.Simulation
+dotnet run --project tests/BeQuiet.Simulation -- --skip-registry
 dotnet publish src/BeQuiet.App -p:PublishProfile=Portable
 ```
 

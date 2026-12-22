@@ -6,9 +6,13 @@ using Microsoft.Win32;
 // Owns the tray icon and its panel. Turning Enabled off, exiting and signing out all restore the player.
 internal sealed class TrayApp : ApplicationContext
 {
-    private readonly Dictionary<TrayState, Icon> icons = Enum.GetValues<TrayState>().ToDictionary(state => state, TrayIcon.Create);
+    private Dictionary<TrayState, Icon> icons = [];
     private readonly NotifyIcon tray = new();
-    private readonly TrayAnimation returning;
+    private TrayAnimation returning = null!;
+    private readonly bool preview;
+    private ReleaseUpdate? update;
+    private bool downloading, exiting;
+    public (ReleaseUpdate Release, byte[] Bytes)? Installation { get; private set; }
     private readonly StartupEntry startup = new(Environment.ProcessPath!);
     private readonly StartMenuShortcut shortcut = new(Environment.ProcessPath!);
     private readonly DictationWorker worker;
@@ -19,9 +23,10 @@ internal sealed class TrayApp : ApplicationContext
     private DuckingState ducking;
     private bool enabled;
 
-    public TrayApp()
+    public TrayApp(bool preview)
     {
-        settings = saved = SettingsFile.Load(SettingsFile.DefaultPath);
+        this.preview = preview;
+        settings = saved = preview ? new() : SettingsFile.Load(SettingsFile.DefaultPath);
         // Brings worker events back to this thread. Windows Forms only installs it with the first control.
         var ui = new WindowsFormsSynchronizationContext();
         SynchronizationContext.SetSynchronizationContext(ui);
@@ -30,7 +35,7 @@ internal sealed class TrayApp : ApplicationContext
                 value => ui.Post(_ => { ducking = value; ShowState(); }, null)),
             error => ui.Post(_ => ShowFailure(error), null));
 
-        returning = new TrayAnimation(up: true, icon => tray.Icon = icon);
+        LoadIcons();
         tray.MouseUp += (_, e) =>
         {
             if (e.Button == MouseButtons.Right)
@@ -38,9 +43,69 @@ internal sealed class TrayApp : ApplicationContext
         };
         // Ended rather than Ending, since another app can still cancel a shutdown.
         SystemEvents.SessionEnded += OnSessionEnded;
-        SetEnabled(true);
+        SetEnabled(!preview);
         tray.Visible = true;
-        FollowMove();
+        if (preview)
+            ui.Post(_ => OpenPanel(), null);
+        else
+        {
+            FollowMove();
+            if (settings.CheckUpdates && string.IsNullOrEmpty(typeof(TrayApp).Assembly.Location))
+                ui.Post(_ => CheckUpdates(), null);
+        }
+    }
+
+    private void LoadIcons()
+    {
+        returning?.Dispose();
+        TrayIcon.Pause = settings.Pause;
+        returning = new TrayAnimation(up: true, icon => tray.Icon = icon);
+        var previous = icons;
+        icons = Enum.GetValues<TrayState>().ToDictionary(state => state, TrayIcon.Create);
+        ShowState();
+        foreach (var icon in previous.Values)
+            icon.Dispose();
+    }
+
+    private async void CheckUpdates()
+    {
+        try
+        {
+            if (exiting || !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
+                return;
+            update = await ReleaseUpdate.Check(typeof(TrayApp).Assembly.GetName().Version!);
+            if (!exiting)
+                panel?.ShowUpdate(update != null, downloading);
+        }
+        catch (Exception) { } // Offline and unavailable releases are silent until the next launch.
+    }
+
+    private async void Install()
+    {
+        if (update == null || downloading || exiting || !settings.CheckUpdates)
+            return;
+        downloading = true;
+        panel?.ShowUpdate(true, true);
+        try
+        {
+            var bytes = await update.Download();
+            if (exiting)
+                return;
+            panel?.Close();
+            SaveSettings();
+            if (settings != saved)
+                throw new IOException();
+            Installation = (update, bytes);
+            ExitThread();
+        }
+        catch (Exception)
+        {
+            downloading = false;
+            if (exiting)
+                return;
+            panel?.ShowUpdate(true, false);
+            tray.ShowBalloonTip(8000, "Update failed", "Could not prepare the update. Try again later.", ToolTipIcon.Warning);
+        }
     }
 
     // If it fails, Settings still shows both options as off, so the user can turn them on again.
@@ -60,6 +125,7 @@ internal sealed class TrayApp : ApplicationContext
     // Restores the player before the message loop ends, while the worker can still post to it.
     protected override void ExitThreadCore()
     {
+        exiting = true;
         tray.Visible = false;
         worker.Dispose();
         panel?.Close();
@@ -84,9 +150,18 @@ internal sealed class TrayApp : ApplicationContext
     private void OpenPanel()
     {
         panel?.Close();
-        var opened = new TrayPanel(PanelTheme.Current(), settings, enabled, startup.IsOn, FindMicrophoneApps,
-            changed => settings = changed, () => SetEnabled(!enabled), ToggleStartup,
-            () => shortcut.Exists, AddToStartMenu, ExitThread);
+        var opened = new TrayPanel(PanelTheme.Current(), settings, enabled, !preview && startup.IsOn, FindMicrophoneApps,
+            changed =>
+            {
+                var modeChanged = settings.Pause != changed.Pause;
+                settings = changed;
+                if (modeChanged)
+                    LoadIcons();
+            }, () => SetEnabled(!enabled), ToggleStartup,
+            () => preview || shortcut.Exists, AddToStartMenu, ExitThread, Install);
+        opened.ShowUpdate(update != null, downloading);
+        if (preview)
+            opened.DisableSystemChanges();
         opened.FormClosed += (_, _) =>
         {
             SaveSettings();
@@ -112,7 +187,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void SaveSettings()
     {
-        if (settings == saved)
+        if (preview || settings == saved)
             return;
         try
         {
