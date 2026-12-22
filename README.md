@@ -2,9 +2,10 @@
 
 Turn down or pause your media while you dictate.
 
-beQuiet is a small Windows 11 tray app. When an app starts using your microphone, it fades down Spotify, YouTube or the podcast you have on. When you end dictation and the app releases the microphone, the volume comes back. It's automatic audio ducking for voice typing and speech to text, made for dictating prompts to Claude Code, Codex and other AI tools.
+beQuiet is a small Windows 11 tray app that automatically lowers or pauses your music, videos and podcasts when you start dictating. When you release the microphone, beQuiet restores the volume or resumes playback. Choose audio ducking or pause for voice typing and dictating prompts to Claude Code, Codex and other AI tools.
 
-<img src="docs/panel.png" alt="The beQuiet panel, with the volume to drop to and the fade times" width="320">
+<img src="docs/panel.png" alt="Dampen lowers playback to 15% during dictation" width="320">
+<img src="docs/pause.png" alt="Pause resumes playback at up to 50% before fading back up" width="320">
 
 ## Features
 
