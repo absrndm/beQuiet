@@ -298,7 +298,12 @@ Check("an app without a name is never classified", new MicrophoneSession(null, 1
 // Settings file, in a temporary folder of its own.
 var folder = Path.Combine(Path.GetTempPath(), $"BeQuiet.Simulation.{Guid.NewGuid():N}"); var file = Path.Combine(folder, "inner", "settings.json");
 Check("a missing file gives the defaults", SettingsFile.Load(file) == defaults);
-var custom = new DictationSettings { Pause = true, CheckUpdates = false, PauseDown = 1.2m, PauseWait = 3, PauseUp = 4, Floor = 35, FadeDown = 2.5m, Wait = 0, FadeUp = 10, ExcludedApps = ["slack", "Zoom"] }; SettingsFile.Save(file, custom); SettingsFile.Save(file, custom);
+Check("playback polling defaults to 60 ms", defaults.PlaybackPollMs == 60);
+var pollRange = DictationSettings.PlaybackPollRange;
+Check("polling steps by 10 ms between 20 and 200", pollRange.Step(60, 1) == 70 && pollRange.Step(20, -1) == 20
+    && pollRange.Step(200, 1) == 200 && pollRange.Parse("65") == 70);
+Check("polling alone changes settings", defaults != (defaults with { PlaybackPollMs = 20 }));
+var custom = new DictationSettings { PlaybackPollMs = 90, Pause = true, ResumeVolume = 34, CheckUpdates = false, PauseDown = 1.2m, PauseWait = 3, PauseUp = 4, Floor = 35, FadeDown = 2.5m, Wait = 0, FadeUp = 10, ExcludedApps = ["slack", "Zoom"] }; SettingsFile.Save(file, custom); SettingsFile.Save(file, custom);
 Check("saved settings come back", SettingsFile.Load(file) == custom && Directory.GetFiles(Path.GetDirectoryName(file)!).Length == 1);
 File.WriteAllText(file, "{ \"floor\": 500, \"fadeDown\": -3, \"wait\": 2.26, \"unknown\": true }"); Check("values outside the limits are adjusted and missing ones use the default", SettingsFile.Load(file) == new DictationSettings { Floor = 100, FadeDown = 0.1m, Wait = 2.3m });
 SettingsFile.Save(file, none); Check("excluding nothing is saved too", SettingsFile.Load(file) == none);
@@ -327,6 +332,32 @@ second.Status = 4;
 pauseMode.Update(false, S(2.5), defaults);
 Check("resume only successful pauses still paused", transport.Status == 4 && second.Commands == 1 && stopped.Commands == 0 && rejected.Commands == 1);
 
+// A first Play in another app must work even when the microphone stays open.
+var initial = new Transport();
+var later = new Transport { Status = 5 };
+var snapshots = 0;
+var once = new DictationPause(() =>
+{
+    snapshots++;
+    return new[] { initial, later }.Where(t => t.Status == 4).Select(t => t.Control()).ToList();
+}, () => null, null, new());
+once.Update(true, S(0), defaults);
+later.Status = 4;
+once.Update(true, S(0.5), defaults);
+once.Update(false, S(1), defaults);
+initial.Status = 4;
+once.Update(false, S(1.2), defaults);
+initial.Status = 5;
+once.Update(true, S(1.3), defaults);
+once.Update(false, S(2), defaults);
+once.Update(false, S(2.5), defaults);
+Check("first Play works in a new app and a brief microphone gap keeps the same snapshot",
+    snapshots == 1 && later.Commands == 0 && later.Status == 4);
+Check("manual playback during the wait releases the original session", initial.Commands == 1 && initial.Status == 5);
+once.Update(true, S(3), defaults);
+Check("the next dictation pauses what is now playing", later.Commands == 1 && later.Status == 5);
+once.Finish();
+
 var audio = new Fake { Level = 0.8f };
 pauseMode = new DictationPause(() => transport.Status == 4 ? [transport.Control()] : [],
     () => new Player("music", audio, ""), null, new());
@@ -335,8 +366,10 @@ TickPause(true, 0); TickPause(true, 0.1);
 Check("a single matched player fades down", Near(audio.Level, 0.4));
 TickPause(true, 0.2);
 Check("paused volume is restored", transport.Status == 5 && Near(audio.Level, 0.8));
-TickPause(false, 1); TickPause(false, 1.5); TickPause(false, 2.5);
-Check("resuming fades in", transport.Status == 4 && Near(audio.Level, 0.4));
+TickPause(false, 1); TickPause(false, 1.5);
+Check("playback resumes at 50% by default", Near(audio.Level, 0.5));
+TickPause(false, 2.5);
+Check("resuming fades in", transport.Status == 4 && Near(audio.Level, 0.65));
 TickPause(false, 3.5);
 Check("pause fade ends at original", Near(audio.Level, 0.8));
 TickPause(true, 4); TickPause(true, 4.3); pauseMode.Finish();
@@ -350,6 +383,144 @@ TickPause(true, 6.6);
 transport.Status = 5;
 pauseMode.Finish();
 Check("manual play followed by pause stays paused", transport.Status == 5);
+
+transport.Status = 4;
+audio.Level = 0.3f;
+TickPause(true, 7); TickPause(true, 7.3); TickPause(false, 8); TickPause(false, 8.5);
+Check("resume never raises a quiet session", transport.Status == 4 && Near(audio.Level, 0.3));
+audio.Level = 0.8f;
+TickPause(true, 9); TickPause(true, 9.3);
+transport.Status = 2;
+TickPause(false, 10);
+transport.Status = 5;
+pauseMode.Update(false, S(10.5), defaults with { ResumeVolume = 20 });
+Check("transient status preserves the pause and custom start", transport.Status == 4 && Near(audio.Level, 0.2));
+pauseMode.Finish();
+TickPause(true, 11); TickPause(true, 11.3); TickPause(false, 12);
+transport.Reject = true;
+TickPause(false, 12.5);
+Check("a rejected resume restores the volume", transport.Status == 5 && Near(audio.Level, 0.8));
+transport.Reject = false;
+TickPause(false, 12.8);
+Check("a rejected Play gets one retry", transport.Status == 4 && Near(audio.Level, 0.8));
+Check("resume volume stays within range", (defaults with { ResumeVolume = 105 }).WithinLimits().ResumeVolume == 100
+    && (defaults with { ResumeVolume = -1 }).WithinLimits().ResumeVolume == 0);
+Check("staging probe cleans up and handles unavailable folders", ReleaseUpdate.CanStage(file)
+    && Directory.GetFiles(Path.GetDirectoryName(file)!).Length == 1 && !ReleaseUpdate.CanStage(Path.Combine(file, "test.exe")));
+
+// Two apps with independent audio sessions, including staggered starts after Pause.
+var browser = new Fake { Level = 0.8f };
+var music = new Fake { Level = 0.65f };
+var tracks = new List<MediaPlayer> { new("Chrome", 4), new("Spotify!App", 4) };
+var outputs = new List<AudioSession>
+{
+    new("tab", "chrome", 10, null, browser.Level, 1),
+    new("song", "Spotify", 11, "Spotify!App", music.Level, 2)
+};
+var groupNotes = new PendingVolumes();
+var group = new DampenGroup(() => [.. tracks], _ => outputs, id => id == "tab" ? browser : music,
+    () => defaults, _ => { }, null, groupNotes);
+group.Update(true, S(0)); group.Update(true, S(0.2));
+Check("Dampen lowers Chrome and Spotify on different outputs", Near(browser.Level, 0.15) && Near(music.Level, 0.15));
+var switchLevels = new List<float>();
+PlaybackControl Handoff(string id, Fake source)
+{
+    int status = 4;
+    return new(new object(), () => status, play =>
+    {
+        switchLevels.Add(source.Level);
+        status = play ? 4 : 5;
+        return true;
+    }, id);
+}
+var chromeControl = Handoff("Chrome", browser);
+var spotifyControl = Handoff("Spotify!App", music);
+var handoff = new DictationPause(() => new[] { chromeControl, spotifyControl }.Where(c => c.Status() == 4).ToList(),
+    () => new Player("Chrome", browser, ""), null, groupNotes);
+handoff.TakeOver(() => group.Finish(true));
+Check("both pause before either volume comes back", switchLevels.Count == 2 && switchLevels.All(level => Near(level, 0.15))
+    && Near(browser.Level, 0.8) && Near(music.Level, 0.65) && !groupNotes.Any);
+tracks[0] = new("Chrome", 5);
+tracks[1] = new("Spotify!App", 5);
+handoff.Finish(group, S(0.3));
+Check("Pause to Dampen sets both floors before either Play", switchLevels.Count == 4
+    && switchLevels.Skip(2).All(level => Near(level, 0.15)));
+tracks[0] = new("Chrome", 4);
+group.Update(true, S(0.32));
+Check("a delayed Spotify status does not undo pre-lowering", Near(music.Level, 0.15));
+tracks[1] = new("Spotify!App", 4);
+group.Update(true, S(0.4));
+group.Finish(true);
+Check("both original levels survive a round trip", Near(browser.Level, 0.8) && Near(music.Level, 0.65) && !groupNotes.Any);
+tracks.RemoveAt(1);
+group.Update(true, S(1)); group.Update(true, S(1.2));
+tracks.Add(new("Spotify!App", 4));
+group.Update(true, S(1.4));
+Check("a late Spotify session also goes low", Near(browser.Level, 0.15) && Near(music.Level, 0.15));
+group.Update(false, S(2)); group.Update(false, S(4.5));
+Check("each player gets its original volume back", Near(browser.Level, 0.8) && Near(music.Level, 0.65));
+spotifyControl.Send(false);
+tracks.RemoveAt(1);
+group.Update(true, S(5)); group.Update(true, S(5.2));
+handoff.TakeOver(() => group.Finish(true));
+Check("one player pauses at the Dampen floor", Near(switchLevels.Last(), 0.15) && Near(browser.Level, 0.8));
+handoff.Update(false, S(6), defaults); handoff.Update(false, S(6.5), defaults);
+Check("50% applies only to Play after switching modes", Near(switchLevels.Last(), 0.5));
+handoff.Update(false, S(8.5), defaults);
+Check("switching preserves the original level", Near(browser.Level, 0.8));
+tracks.Add(new("Spotify!App", 4));
+outputs.Add(new("other", "chrome", 12, null, 1, 2));
+group.Update(true, S(9)); group.Update(true, S(9.2));
+Check("ambiguous Chrome is skipped without blocking Spotify", Near(browser.Level, 0.8) && Near(music.Level, 0.15));
+group.Finish(true);
+outputs.RemoveAt(2);
+tracks.Add(new("Chrome.Profile", 4));
+Check("two app IDs cannot claim the same audio session", PlaybackSessions.SelectAll(tracks, outputs).Count == 1
+    && PlaybackSessions.SelectAll(tracks, outputs).ContainsKey("Spotify!App"));
+
+tracks.Clear();
+tracks.Add(new("Spotify!App", 4));
+group.Update(true, S(10)); group.Update(true, S(10.2));
+tracks.Add(new("Chrome", 4));
+group.Update(true, S(10.22));
+Check("the default scan waits for 60 ms", Near(browser.Level, 0.8) && Near(music.Level, 0.15));
+group.Update(true, S(10.26));
+Check("Chrome starting alongside Spotify is lowered at the next 60 ms scan", Near(browser.Level, 0.15) && Near(music.Level, 0.15));
+group.Finish(true);
+
+tracks.Clear();
+tracks.Add(new("Chrome", 5));
+spotifyControl.Send(false);
+handoff.Update(true, S(11), defaults);
+handoff.Update(true, S(11.3), defaults);
+handoff.Finish(group, S(12));
+Check("one paused player starts at the Dampen floor", Near(switchLevels.Last(), 0.15));
+group.Finish(true);
+Check("the single player's original survives the switch", Near(browser.Level, 0.8));
+browser.Level = 0.08f;
+handoff.Update(true, S(13), defaults);
+handoff.Update(true, S(13.3), defaults);
+handoff.Finish(group, S(14));
+Check("a quiet player stays quiet before Play", Near(switchLevels.Last(), 0.08));
+group.Finish(true);
+browser.Level = 0.8f;
+var delayed = new DampenGroup(() => [.. tracks], inactive => inactive ? [] : outputs,
+    _ => browser, () => defaults, _ => { }, null, groupNotes);
+handoff.Update(true, S(15), defaults);
+handoff.Update(true, S(15.3), defaults);
+handoff.Finish(delayed, S(16));
+tracks[0] = new("Chrome", 4);
+delayed.Update(true, S(16.02));
+Check("a session created after Play skips the fade down", Near(browser.Level, 0.15));
+delayed.Finish(true);
+
+handoff.Update(true, S(17), defaults);
+handoff.Update(true, S(17.1), defaults);
+browser.Sets.Clear();
+handoff.Finish(group, S(17.1));
+Check("switching during a Pause fade never restores loud playback", browser.Sets.Count == 1 && Near(browser.Level, 0.15));
+group.Finish(true);
+Check("the interrupted fade still restores on exit", Near(browser.Level, 0.8) && !groupNotes.Any);
 
 // Exercise the update path using only temporary files and a fake launch.
 var payload = new byte[] { 1, 2, 3 };

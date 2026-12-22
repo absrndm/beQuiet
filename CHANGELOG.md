@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+## 1.1.1 - 2026-12-22
+
+### Added
+
+- Settings now lets you adjust the playback polling interval in Dampen from 20 to 200 ms. The default is 60 ms.
+
+### Fixed
+
+- Switching from Pause to Dampen lowers identifiable sessions before Play. Dampen checks for new players more frequently during dictation.
+- Switching from Dampen to Pause sends Pause before restoring the volume.
+- Dampen now handles multiple independently identifiable players, including players that start later.
+- Pause acts once when dictation starts. Pressing Play during dictation now works on the first try, including in another app.
+- A transient playback status no longer discards a paused session. A rejected Play gets one retry.
+- Pause now lets you choose the starting volume for the fade back up. It defaults to 50% and never exceeds the original volume.
+- If the app folder blocks new files, Update offers a manual download and keeps beQuiet running.
+
 ## 1.1.0 - 2026-12-22
 
 ### Added

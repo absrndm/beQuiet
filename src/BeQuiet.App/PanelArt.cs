@@ -45,10 +45,15 @@ internal static class PanelArt
         graphics.DrawLine(pen, 8, 12.7f, 8, 15);
     }
 
-    public static void SpeakerDown(Graphics graphics, Color color)
+    public static void SpeakerVolume(Graphics graphics, Color color, bool up)
     {
         using var pen = Pen(color);
         graphics.DrawPolygon(pen, [new PointF(2, 6.8f), new(2, 11.2f), new(4.8f, 11.2f), new(9, 14.6f), new(9, 3.4f), new(4.8f, 6.8f)]);
+        if (up)
+        {
+            graphics.TranslateTransform(0, 16);
+            graphics.ScaleTransform(1, -1);
+        }
         graphics.DrawLine(pen, 16, 3.5f, 16, 12.5f);
         graphics.DrawLines(pen, [new PointF(12.8f, 9.5f), new(16, 12.7f), new(19.2f, 9.5f)]);
     }

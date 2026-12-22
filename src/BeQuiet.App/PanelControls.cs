@@ -102,20 +102,26 @@ internal sealed class FloorSlider : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(theme.Back);
-        PanelArt.At(e.Graphics, Zoom, 0, 7, g => PanelArt.SpeakerDown(g, Enabled ? theme.Text : theme.AccentOff));
+        PanelArt.At(e.Graphics, Zoom, 0, 7, g => PanelArt.SpeakerVolume(g, theme.Text, accent.Pause));
         PanelArt.At(e.Graphics, Zoom, Left0, 0, g =>
         {
             var x = ThumbRadius + (Width0 - 2 * ThumbRadius) * value / 100f;
             using var rail = PanelArt.RoundedRectangle(new(0, 14, Width0, 4), 2);
-            using var fill = PanelArt.RoundedRectangle(new(0, 14, x, 4), 2);
-            using var railBrush = new SolidBrush(Enabled ? accent.Rail : theme.RailOff);
-            using var violet = new SolidBrush(Enabled ? accent.Color : theme.AccentOff);
+            using var fill = PanelArt.RoundedRectangle(accent.Pause
+                ? new(x, 14, Width0 - x, 4) : new(0, 14, x, 4), 2);
+            using var railBrush = new SolidBrush(accent.Rail);
+            using var violet = new SolidBrush(accent.Color);
             using var thumb = new SolidBrush(theme.Thumb);
             using var border = new Pen(theme.ThumbLine);
             g.FillPath(railBrush, rail);
             g.FillPath(violet, fill);
-            // A small mark on the right suggests that the volume drops to this point.
-            if (Enabled && value <= 88)
+            // The arrow points toward the thumb from the starting side of the fade.
+            if (accent.Pause)
+            {
+                using var mark = PanelArt.Pen(accent.Color);
+                g.DrawLines(mark, [new PointF(x - 18.5f, 12), new(x - 14.5f, 16), new(x - 18.5f, 20)]);
+            }
+            else if (value <= 88)
                 using (var mark = PanelArt.Pen(accent.Color))
                     g.DrawLines(mark, [new PointF(x + 18.5f, 12), new(x + 14.5f, 16), new(x + 18.5f, 20)]);
             g.FillEllipse(thumb, x - 9.5f, 6.5f, 19, 19);
@@ -125,7 +131,7 @@ internal sealed class FloorSlider : Control
                 using (var ring = new Pen(theme.Text, 2))
                     g.DrawEllipse(ring, x - 11.5f, 4.5f, 23, 23);
         });
-        TextRenderer.DrawText(e.Graphics, Enabled ? $"{value}%" : "—", Font, ClientRectangle, Enabled ? theme.Text : theme.Muted,
+        TextRenderer.DrawText(e.Graphics, $"{value}%", Font, ClientRectangle, theme.Text,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
@@ -136,7 +142,7 @@ internal sealed class FloorSlider : Control
         base.Dispose(disposing);
     }
 
-    public void SetValue(int target) => Change(target);
+    public void SetValue(int target) { Change(target); Describe(); }
 
     private bool IsOverSpeaker(Point point) => ClientRectangle.Contains(point) && point.X < 24 * Zoom;
 
@@ -160,13 +166,15 @@ internal sealed class FloorSlider : Control
         onChange(value);
     }
 
-    private void Describe() => AccessibleName = $"Media volume while you dictate, {value}%";
+    private void Describe() => AccessibleName = accent.Pause
+        ? $"Starting volume when playback resumes, {value}%" : $"Media volume while you dictate, {value}%";
 }
 
 // A time in seconds that can be typed or changed with the wheel, the arrow keys or the two buttons.
 internal sealed class TimeField : Control
 {
-    private const float TextLeft = 4, TextWidth = 30, UnitLeft = 36, ButtonsFrom = 45;
+    private const float TextLeft = 4, TextWidth = 30, UnitLeft = 36;
+    private float ButtonsFrom => range.Milliseconds ? 60 : 45;
     private readonly PanelTheme theme;
     private readonly PanelAccent accent;
     private readonly TimeRange range;
@@ -190,9 +198,9 @@ internal sealed class TimeField : Control
         SetStyle(ControlStyles.Selectable, false);
         text = new TextBox
         {
-            BorderStyle = BorderStyle.None, BackColor = theme.Field, ForeColor = theme.Text, MaxLength = 4,
+            BorderStyle = BorderStyle.None, BackColor = theme.Field, ForeColor = theme.Text, MaxLength = range.Milliseconds ? 3 : 4,
             TextAlign = HorizontalAlignment.Right, // Keeps the number next to the unit.
-            AccessibleName = $"{name}, seconds", AccessibleRole = AccessibleRole.SpinButton
+            AccessibleName = range.Milliseconds ? $"{name}, milliseconds" : $"{name}, seconds", AccessibleRole = AccessibleRole.SpinButton
         };
         Controls.Add(text);
         Show(this.value);
@@ -312,7 +320,7 @@ internal sealed class TimeField : Control
         });
         // The unit is only drawn, so it cannot be edited.
         var unitLeft = (int)Math.Round(UnitLeft * Zoom);
-        TextRenderer.DrawText(e.Graphics, "s", Font, new Rectangle(unitLeft, 0, (int)(ButtonsFrom * Zoom) - unitLeft, Height), theme.Muted,
+        TextRenderer.DrawText(e.Graphics, range.Milliseconds ? "ms" : "s", Font, new Rectangle(unitLeft, 0, (int)(ButtonsFrom * Zoom) - unitLeft, Height), theme.Muted,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
 
@@ -327,7 +335,7 @@ internal sealed class TimeField : Control
 
     // Accepts digits and a single decimal separator.
     private bool Fits(char key) => char.IsAsciiDigit(key)
-        || IsSeparator(key) && !text.Text.Remove(text.SelectionStart, text.SelectionLength).Any(IsSeparator);
+        || !range.Milliseconds && IsSeparator(key) && !text.Text.Remove(text.SelectionStart, text.SelectionLength).Any(IsSeparator);
 
     private void OnTextChanged(object? sender, EventArgs e)
     {
@@ -335,7 +343,7 @@ internal sealed class TimeField : Control
             return;
         typing = true;
         // Pasted text skips the key filter.
-        if (!text.Text.All(key => char.IsAsciiDigit(key) || IsSeparator(key)))
+        if (!text.Text.All(key => char.IsAsciiDigit(key) || (!range.Milliseconds && IsSeparator(key))))
             Show(value);
     }
 
@@ -364,7 +372,7 @@ internal sealed class TimeField : Control
     {
         Commit();
         if (steps != 0)
-            Change(seconds ? range.StepSeconds(value, steps) : range.Step(value, steps));
+            Change(seconds && !range.Milliseconds ? range.StepSeconds(value, steps) : range.Step(value, steps));
     }
 
     // Holding Shift moves by whole seconds.
@@ -382,7 +390,7 @@ internal sealed class TimeField : Control
     private void Show(decimal shown)
     {
         showing = true;
-        text.Text = TimeRange.Format(shown);
+        text.Text = range.Milliseconds ? shown.ToString("0") : TimeRange.Format(shown);
         showing = false;
         typing = false;
         // Keeps the number ready to be replaced after the wheel, an arrow or a button.

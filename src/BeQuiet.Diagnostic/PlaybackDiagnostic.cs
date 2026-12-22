@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 
 // Shows what Windows media controls report, the active Core Audio playback sessions and the
-// one session that matches the only playing app. Read-only.
+// unambiguous matches used by Dampen. Read-only.
 internal static class PlaybackDiagnostic
 {
     public static int Run(bool check)
@@ -21,12 +21,12 @@ internal static class PlaybackDiagnostic
                 {
                     var players = media.Snapshot();
                     var sessions = PlaybackSessions.Active(devices);
-                    var (selected, reason) = PlaybackSessions.Select(players, sessions);
+                    var selected = PlaybackSessions.SelectAll(players, sessions);
                     current = string.Join(Environment.NewLine,
                     [
                         .. Lines("Player", players),
                         .. Lines("Active audio", sessions),
-                        $"  Selected: {selected?.ToString() ?? $"none, {reason}"}"
+                        .. Lines("Selected", selected.Values)
                     ]);
                     failed = false;
                 }
@@ -47,7 +47,7 @@ internal static class PlaybackDiagnostic
         return failed ? 1 : 0;
     }
 
-    private static IEnumerable<string> Lines<T>(string label, List<T> items) =>
+    private static IEnumerable<string> Lines<T>(string label, IEnumerable<T> items) =>
         items.Select(item => $"{item}").DefaultIfEmpty("none")
             .Order(StringComparer.Ordinal).Select(line => $"  {label}: {line}");
 }

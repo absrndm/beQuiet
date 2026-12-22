@@ -27,7 +27,7 @@ internal sealed class PanelAccent : IDisposable
     public bool Pause { get; set; }
     public Color Color => Blend(theme.AccentOff, Pause ? Magenta : theme.Accent);
 
-    public Color Rail => Blend(theme.RailOff, theme.Rail);
+    public Color Rail => Blend(theme.RailOff, Pause ? theme.RailOff : theme.Rail);
 
     // Changing direction halfway starts from the current color and takes a part of the time.
     public void Turn(bool on, bool animate)

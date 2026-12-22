@@ -41,6 +41,18 @@ internal sealed record ReleaseUpdate(Version Version, string Digest)
     public bool Matches(byte[] bytes) =>
         Digest.Equals(Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase);
 
+    // Probe the actual installation folder without changing permissions or touching the executable.
+    public static bool CanStage(string path)
+    {
+        try
+        {
+            using var probe = new FileStream($"{path}.{Guid.NewGuid():N}.new", FileMode.CreateNew,
+                FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public async Task<byte[]> Download()
     {
         // Only fetch the fixed asset from our own repository over HTTPS.

@@ -6,7 +6,7 @@
     <!-- The name that Task Manager and the Windows startup list show. The rest appears in the file properties. -->
     <AssemblyTitle>beQuiet</AssemblyTitle>
     <Product>beQuiet</Product>
-    <Version>1.1.0</Version>
+    <Version>1.1.1</Version>
     <Company>ABSRNDM</Company>
     <Copyright>Copyright (c) 2026 ABSRNDM</Copyright>
     <!-- Otherwise the product version ends with the commit. -->

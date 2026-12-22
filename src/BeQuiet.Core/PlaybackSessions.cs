@@ -11,14 +11,18 @@ internal static class PlaybackSessions
 {
     private const int Render = 0;
 
-    public static List<AudioSession> Active(IMMDeviceEnumerator devices)
+    public static List<AudioSession> Active(IMMDeviceEnumerator devices) => Enumerate(devices, false);
+
+    // A paused player can still have a volume control before it produces audio.
+    internal static List<AudioSession> Enumerate(IMMDeviceEnumerator devices, bool includeInactive)
     {
-        const int sessionActive = 1;
+        const int sessionInactive = 0, sessionActive = 1;
         var result = new List<AudioSession>();
         CoreAudio.Visit(devices, Render, (session, output) =>
         {
             // S_OK identifies the system sounds session, which is never a player.
-            if (session.GetState() != sessionActive || session.IsSystemSoundsSession() == 0)
+            var state = session.GetState();
+            if ((state != sessionActive && !(includeInactive && state == sessionInactive)) || session.IsSystemSoundsSession() == 0)
                 return;
 
             var status = session.GetProcessId(out var pid);
@@ -29,6 +33,20 @@ internal static class PlaybackSessions
                 name is null ? null : AudioProcess.AppId(pid),
                 ((ISimpleAudioVolume)session).GetMasterVolume(), output));
         });
+        return result;
+    }
+
+    // Each app needs exactly one match and no two apps may claim the same session.
+    public static Dictionary<string, AudioSession> SelectAll(List<MediaPlayer> players, List<AudioSession> sessions)
+    {
+        var ids = players.Where(p => p.IsPlaying).Select(p => p.AppId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var result = new Dictionary<string, AudioSession>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in ids)
+        {
+            var matches = sessions.Where(s => Matches(id, s)).ToList();
+            if (matches.Count == 1 && ids.Count(other => Matches(other, matches[0])) == 1)
+                result.Add(id, matches[0]);
+        }
         return result;
     }
 
@@ -65,7 +83,7 @@ internal static class PlaybackSessions
             : (new(playing.AppId, volume, session.ToString()), "");
     }
 
-    private static ISimpleAudioVolume? OpenVolume(IMMDeviceEnumerator devices, string id)
+    internal static ISimpleAudioVolume? OpenVolume(IMMDeviceEnumerator devices, string id)
     {
         ISimpleAudioVolume? result = null;
         CoreAudio.Visit(devices, Render, (session, _) =>

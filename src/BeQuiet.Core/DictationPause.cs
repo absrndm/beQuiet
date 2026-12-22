@@ -7,7 +7,6 @@ internal sealed record PlaybackControl(object Identity, Func<int> Status, Func<b
 internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<Player?> open,
     Action<DuckingState>? report, PendingVolumes pending)
 {
-    private readonly HashSet<object> seen = new(ReferenceEqualityComparer.Instance);
     private readonly List<PlaybackControl> paused = [];
     private readonly HashSet<object> confirmed = new(ReferenceEqualityComparer.Instance);
     private PlaybackControl? owner, fading;
@@ -15,9 +14,39 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
     private Player? player;
     private SessionVolume? volume;
     private TimeSpan start, nextScan;
-    private TimeSpan? end;
+    private TimeSpan? end, retryAt;
     private bool active, rising;
     public bool Fast => fading != null || end != null;
+
+    // On a mode change, send Pause at the current low level. Only restore the
+    // mixer after the transport command, then remember that level for the next Play.
+    public void TakeOver(Action finishDampen)
+    {
+        try
+        {
+            var sessions = playing();
+            if (sessions.Count == 1)
+            {
+                try { player = open(); }
+                catch (Exception e) when (Unavailable(e)) { }
+            }
+            foreach (var session in sessions)
+                Pause(session);
+            // Some transports acknowledge the command before playback actually stops.
+            var deadline = Environment.TickCount64 + 250;
+            while (paused.Any(session => !IsPaused(session)) && Environment.TickCount64 < deadline)
+                Thread.Sleep(10);
+        }
+        finally { finishDampen(); }
+
+        active = true;
+        report?.Invoke(DuckingState.Lowered);
+        if (paused.Count == 1 && player != null && player.AppId == paused[0].AppId)
+        {
+            original = player.Volume.GetMasterVolume();
+            owner = paused[0];
+        }
+    }
 
     public void Update(bool microphone, TimeSpan now, DictationSettings settings)
     {
@@ -25,7 +54,8 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
         {
             if (rising)
                 Finish();
-            if (!active || end != null)
+            bool starting = !active;
+            if (starting || end != null)
                 report?.Invoke(DuckingState.Lowered);
             active = true;
             end = null;
@@ -36,19 +66,18 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
                 Pause(fading);
                 Restore();
             }
-            if (now < nextScan)
-                return;
-            ObserveManualPlayback();
-            var sessions = playing();
-            nextScan = now + TimeSpan.FromMilliseconds(250);
-            foreach (var session in sessions)
+            // Take one snapshot at the start. Later playback is a user choice, even
+            // when a hotkey starts a completely different player during dictation.
+            if (starting)
             {
-                if (!seen.Add(session.Identity))
-                    continue;
-                if (sessions.Count == 1 && player == null && paused.Count == 0 && Begin(session, now, false))
+                var sessions = playing();
+                if (sessions.Count == 1 && Begin(sessions[0], now, false))
                     return;
-                Pause(session);
+                foreach (var session in sessions)
+                    Pause(session);
             }
+            else
+                ObserveManualPlayback();
             return;
         }
 
@@ -64,23 +93,39 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
                 Restore();
         }
         if (now - end < TimeSpan.FromSeconds((double)settings.PauseWait))
+        {
+            if (now >= nextScan)
+            {
+                ObserveManualPlayback();
+                nextScan = now + TimeSpan.FromMilliseconds(100);
+            }
             return;
+        }
         if (!rising)
         {
             rising = true;
             try
             {
                 if (paused.Count == 1 && owner == paused[0] && IsPaused(owner) && playing().Count == 0)
-                    Begin(owner, now, true);
+                    Begin(owner, now, true, settings.ResumeVolume);
             }
             catch (Exception e) when (Unavailable(e)) { }
+            Resume(allowRetry: true);
+            if (paused.Count > 0)
+                retryAt = now + TimeSpan.FromMilliseconds(300);
+        }
+        if (retryAt != null)
+        {
+            if (now < retryAt)
+                return;
+            retryAt = null;
             Resume();
         }
         if (fading == null || Step((now - start).TotalSeconds / (double)settings.PauseUp))
             Finish();
     }
 
-    private bool Begin(PlaybackControl session, TimeSpan now, bool up)
+    private bool Begin(PlaybackControl session, TimeSpan now, bool up, int resumeVolume = 0)
     {
         try
         {
@@ -95,8 +140,11 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
             }
             if (player == null || original <= 0 || (up && Math.Abs(player.Volume.GetMasterVolume() - original) > 0.005f))
                 return false;
-            volume = new SessionVolume(player.Volume, 0, original);
-            pending.Remember(player.AppId, original, 0);
+            var target = resumeVolume / 100f;
+            if (up && target >= original)
+                return false;
+            volume = new SessionVolume(player.Volume, target, original);
+            pending.Remember(player.AppId, original, target);
             if (up)
                 volume.LowerAtOnce();
             volume.BeginFade();
@@ -125,12 +173,15 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
     {
         paused.RemoveAll(session =>
         {
-            if (IsPaused(session))
+            try
             {
-                confirmed.Add(session.Identity);
-                return false;
+                var status = session.Status();
+                if (status == 5)
+                    confirmed.Add(session.Identity);
+                // A transient state or a failed read is not evidence of manual playback.
+                return status is 0 or 3 || (status == 4 && confirmed.Contains(session.Identity));
             }
-            return confirmed.Contains(session.Identity);
+            catch (Exception e) when (Unavailable(e)) { return false; }
         });
     }
 
@@ -154,20 +205,25 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
         catch (Exception e) when (Unavailable(e)) { return false; }
     }
 
-    private void Resume()
+    // Retry a rejected Play or transient status only once, on the same session.
+    private void Resume(bool allowRetry = false)
     {
-        foreach (var session in paused)
+        paused.RemoveAll(session =>
         {
+            var retry = allowRetry;
             try
             {
-                if (IsPaused(session) && session.Send(true))
-                    continue;
+                var status = session.Status();
+                if (status == 5 && session.Send(true))
+                    return true;
+                if (status is 0 or 3 or 4)
+                    retry = false;
             }
             catch (Exception e) when (Unavailable(e)) { }
             if (session == fading)
                 Restore();
-        }
-        paused.Clear();
+            return !retry;
+        });
     }
 
     private static bool Unavailable(Exception e) =>
@@ -191,16 +247,25 @@ internal sealed class DictationPause(Func<List<PlaybackControl>> playing, Func<P
         catch (Exception e) when (Unavailable(e)) { fading = null; volume = null; }
     }
 
-    public void Finish()
+    public void Finish(DampenGroup? dampen = null, TimeSpan now = default)
     {
-        Restore();
+        if (dampen != null && fading != null && player != null)
+        {
+            dampen.Adopt(player, original);
+            player = null;
+            volume = null;
+            fading = null;
+        }
+        else
+            Restore();
+        dampen?.Prepare(paused.Where(IsPaused).Select(session => session.AppId).ToList(), now);
         Resume();
         if (player != null && Marshal.IsComObject(player.Volume))
             Marshal.ReleaseComObject(player.Volume);
         player = null;
         owner = null;
-        seen.Clear();
         confirmed.Clear();
+        retryAt = null;
         nextScan = TimeSpan.Zero;
         end = null;
         if (active)

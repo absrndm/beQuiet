@@ -88,6 +88,16 @@ internal sealed class TrayApp : ApplicationContext
         panel?.ShowUpdate(true, true);
         try
         {
+            if (!ReleaseUpdate.CanStage(Environment.ProcessPath!))
+            {
+                downloading = false;
+                panel?.ShowUpdate(true, false);
+                if (MessageBox.Show("beQuiet cannot write to its folder. Open GitHub to download the update and replace the file manually?",
+                    "Manual update", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    Process.Start(new ProcessStartInfo("https://github.com/absrndm/beQuiet/releases/latest")
+                        { UseShellExecute = true })?.Dispose();
+                return;
+            }
             var bytes = await update.Download();
             if (exiting)
                 return;

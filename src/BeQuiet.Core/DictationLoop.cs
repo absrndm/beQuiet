@@ -9,7 +9,6 @@ internal enum LoopCommand { Continue, TurnOff, Exit }
 internal static class DictationLoop
 {
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
-    private static readonly TimeSpan PlayerInterval = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan FadeInterval = TimeSpan.FromMilliseconds(20);
     // Lowering is usually much shorter, so it needs finer steps.
     private static readonly TimeSpan LowerInterval = TimeSpan.FromMilliseconds(10);
@@ -25,10 +24,8 @@ internal static class DictationLoop
         var pause = new DictationPause(media.Playing, () => PlaybackSessions.OpenSelected(devices, media).Player,
             onStateChanged, pending);
         bool pausing = false;
-        var ducker = new DictationDucker(
-            () => PlaybackSessions.OpenSelected(devices, media),
-            appId => GetState(media.Snapshot(), appId), getSettings, log, onStateChanged,
-            pending);
+        var ducker = new DampenGroup(media.Snapshot, includeInactive => PlaybackSessions.Enumerate(devices, includeInactive),
+            id => PlaybackSessions.OpenVolume(devices, id), getSettings, log, onStateChanged, pending);
         var captures = new Dictionary<string, MicrophoneSession>();
         var clock = Stopwatch.StartNew();
         var nextPoll = TimeSpan.Zero;
@@ -43,16 +40,7 @@ internal static class DictationLoop
             do
             {
                 var settings = getSettings();
-                if (pausing != settings.Pause)
-                {
-                    if (pausing)
-                        pause.Finish();
-                    else
-                        Try(() => ducker.Finish(true), ref playerError, log);
-                    pausing = settings.Pause;
-                    nextPoll = TimeSpan.Zero;
-                }
-                if (clock.Elapsed >= nextPoll)
+                if (pausing != settings.Pause || clock.Elapsed >= nextPoll)
                 {
                     var previous = captures;
                     // Without a reading, assume silence so the player is restored.
@@ -71,13 +59,27 @@ internal static class DictationLoop
                     }
                     nextPoll = clock.Elapsed + PollInterval;
                 }
+                if (pausing != settings.Pause)
+                {
+                    if (pausing)
+                        pause.Finish(active ? ducker : null, clock.Elapsed);
+                    else if (active && ducker.HasPlayers)
+                        Try(() => pause.TakeOver(() => ducker.Finish(true)), ref playerError, log);
+                    else
+                        ducker.Finish(true);
+                    pausing = settings.Pause;
+                }
                 if (pausing)
                     Try(() => pause.Update(active, clock.Elapsed, settings), ref playerError, log);
                 else
                     Try(() => ducker.Update(active, clock.Elapsed), ref playerError, log);
-            } while ((command = wait(pause.Fast || ducker.IsLowering ? LowerInterval
-                : ducker.IsRestoring ? FadeInterval
-                : ducker.IsWaitingForPlayer ? PlayerInterval : PollInterval)) == LoopCommand.Continue);
+                // Neither playback polling nor a slow poll setting should delay a fade or microphone check.
+                var now = clock.Elapsed;
+                var delay = pause.Fast || ducker.IsLowering ? LowerInterval
+                    : ducker.IsRestoring ? FadeInterval : PollInterval;
+                var nextCheck = Math.Min((nextPoll - now).Ticks, ducker.UntilNextScan(now).Ticks);
+                command = wait(TimeSpan.FromTicks(Math.Clamp(nextCheck, TimeSpan.TicksPerMillisecond, delay.Ticks)));
+            } while (command == LoopCommand.Continue);
         }
         finally
         {
@@ -86,10 +88,6 @@ internal static class DictationLoop
             Marshal.ReleaseComObject(devices);
         }
     }
-
-    private static PlayerState GetState(List<MediaPlayer> players, string appId) =>
-        players.Any(player => player.AppId == appId && !player.IsPaused) ? PlayerState.Playing
-        : players.Any(player => player.IsPlaying) ? PlayerState.Replaced : PlayerState.Paused;
 
     // Reports an error only when it differs from the previous one.
     private static bool Try(Action action, ref int lastError, Action<string> log)

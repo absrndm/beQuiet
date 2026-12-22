@@ -8,8 +8,11 @@ internal sealed record DictationSettings
 
     public static readonly IReadOnlyList<string> DefaultExcludedApps = ["Discord", "ms-teams", "Teams", "Zoom"];
 
+    public static readonly TimeRange PlaybackPollRange = new(20, 200, Milliseconds: true);
+    public int PlaybackPollMs { get; init; } = 60;
     public bool Pause { get; init; }
     public bool CheckUpdates { get; init; } = true;
+    public int ResumeVolume { get; init; } = 50;
     public decimal PauseDown { get; init; } = 0.2m;
     public decimal PauseWait { get; init; } = 0.5m;
     public decimal PauseUp { get; init; } = 2;
@@ -24,6 +27,8 @@ internal sealed record DictationSettings
 
     public DictationSettings WithinLimits() => this with
     {
+        PlaybackPollMs = (int)PlaybackPollRange.Clamp(PlaybackPollMs),
+        ResumeVolume = Math.Clamp(ResumeVolume, 0, 100),
         PauseDown = FadeDownRange.Clamp(PauseDown),
         PauseWait = WaitRange.Clamp(PauseWait),
         PauseUp = FadeUpRange.Clamp(PauseUp),
@@ -50,11 +55,13 @@ internal sealed record DictationSettings
     // Records compare lists by reference, so this compares the names.
     public bool Equals(DictationSettings? other) => other is not null
         && (Floor, FadeDown, Wait, FadeUp) == (other.Floor, other.FadeDown, other.Wait, other.FadeUp)
+        && PlaybackPollMs == other.PlaybackPollMs
+        && ResumeVolume == other.ResumeVolume
         && (Pause, CheckUpdates, PauseDown, PauseWait, PauseUp) ==
             (other.Pause, other.CheckUpdates, other.PauseDown, other.PauseWait, other.PauseUp)
         && ExcludedApps.SequenceEqual(other.ExcludedApps);
 
-    public override int GetHashCode() => HashCode.Combine(Floor, FadeDown, Wait, FadeUp);
+    public override int GetHashCode() => HashCode.Combine(Floor, FadeDown, Wait, FadeUp, PlaybackPollMs);
 
     // Sorts the names and drops the empty ones, the repeated ones and the .exe suffix.
     private static string[] CleanNames(IEnumerable<string?> names) =>
@@ -65,12 +72,17 @@ internal sealed record DictationSettings
             .Order(StringComparer.OrdinalIgnoreCase)];
 }
 
-// Limits for a time that moves in steps of 0.1 s.
-internal readonly record struct TimeRange(decimal Min, decimal Max)
+// Fade and wait times use tenths of a second. Playback polling uses 10 ms steps.
+internal readonly record struct TimeRange(decimal Min, decimal Max, bool Milliseconds = false)
 {
-    public decimal Clamp(decimal value) => Math.Clamp(Math.Round(value, 1, MidpointRounding.AwayFromZero), Min, Max);
+    public decimal Clamp(decimal value)
+    {
+        value = Math.Clamp(value, Min, Max);
+        return Milliseconds ? Math.Round(value / 10, MidpointRounding.AwayFromZero) * 10
+            : Math.Round(value, 1, MidpointRounding.AwayFromZero);
+    }
 
-    public decimal Step(decimal value, int steps) => Clamp(value + steps * 0.1m);
+    public decimal Step(decimal value, int steps) => Clamp(value + steps * (Milliseconds ? 10m : 0.1m));
 
     // Goes to the next whole second in the direction of the steps, and then one second at a time.
     public decimal StepSeconds(decimal value, int steps) =>

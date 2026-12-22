@@ -26,7 +26,7 @@ How beQuiet is built and checked, and why it works the way it does. The [README]
 | `DictationDucker` | Decides when to lower, restore or switch players |
 | `SessionVolume` | Fades one session and remembers its original volume |
 | `PendingVolumes` | Saves the original volume while a player is low, so the next run can recover it |
-| `PlaybackSessions` | Selects the only playing app's audio session |
+| `PlaybackSessions` | Matches playing apps to unique audio sessions |
 | `MicrophoneSessions` | Lists the apps that hold the microphone and applies exclusions |
 | `MediaControls`, `CoreAudio` | Windows interop, declared by hand |
 | `SafeExit` | Restores the volume before the console exits |
@@ -70,9 +70,9 @@ Carrying .NET inside would make the file about 49 MB and put [part of it](https:
 
 Run the portable executable with `--preview` to open the panel with the worker off, default settings in memory, no startup changes and no network check. Turning it on controls real playback.
 
-`DictationPause` holds session references only for the current dictation. A single matched player fades to zero before pausing and returns to its original volume while paused. Multiple players use direct commands. A manual restart observed after a confirmed pause releases that session. Closing the app resumes pending sessions. A forced termination loses the session references.
+`DictationPause` holds session references only for the current dictation. A single matched player fades to zero before pausing and returns to its original volume while paused. The resume fade starts at the lower of the saved resume volume (50% by default) and the original level. Multiple players use direct commands. Only the initial snapshot can trigger a pause. Reopening the microphone during the wait continues the same dictation. A rejected Play gets one retry after 300 ms on the same paused session. A manual restart observed after a confirmed pause releases that session. Closing the app resumes pending sessions. A forced termination loses the session references.
 
-`ReleaseUpdate` accepts stable vX.Y.Z releases with a beQuiet.exe asset and a SHA-256 digest. Trust rests on GitHub over HTTPS and the repository's publishing permissions. The digest checks integrity, not an independent publisher signature. The running file is renamed before replacement. An immediate launch failure restores the old file. The new process cleans up the backup after startup.
+`ReleaseUpdate` accepts stable vX.Y.Z releases with a beQuiet.exe asset and a SHA-256 digest. Trust rests on GitHub over HTTPS and the repository's publishing permissions. The digest checks integrity, not an independent publisher signature. If a temporary file cannot be created beside the executable, the app offers a manual download before exiting. The running file is renamed before replacement. An immediate launch failure restores the old file. The new process cleans up the backup after startup.
 
 - **Pause:** Dampen is the default. Pause only sessions that are playing. Resume only sessions beQuiet successfully paused and can still identify. Leave previously paused sessions alone. Keep separate timing settings for each mode.
 - **Updates:** Keep dictation fully functional offline. When enabled (the default), check GitHub Releases once at startup without blocking the app. Skip the check when offline. Do not retry, poll, install a service or send telemetry. Download and install only on request. Verify authenticity before replacing the executable and preserve settings.
@@ -81,7 +81,7 @@ Run the portable executable with `--preview` to open the panel with the worker o
 
 Any app that is not excluded and holds the microphone counts as dictation. The loop polls the active capture sessions every 250 ms. A browser process does not identify a tab.
 
-A player is selected only when exactly one app is playing and exactly one active session matches it. Packaged apps are matched by app ID and others by executable name. Apps that do not report to the Windows media controls are ignored, which keeps the sound cues of dictation apps from being selected.
+`DampenGroup` runs one `DictationDucker` per playing app. Each app must have exactly one matching active session that no other playing app claims. When switching to Pause, send the pause commands before restoring the lowered volumes. In the reverse direction, prepare uniquely matched mixer sessions before sending Play, including inactive sessions belonging to paused players. An interrupted fade transfers its existing volume handle directly. During dictation Dampen polls for new players every 60 ms by default. Settings allows 20 to 200 ms in 10 ms steps. Fade timing and microphone checks have separate schedules. External playback can be audible before Windows exposes the session. Packaged apps are matched by app ID and others by executable name. Apps that do not report to the Windows media controls are ignored, which keeps the sound cues of dictation apps from being selected.
 
 With the default settings, the player drops to 15% over 0.2 s. After the last capture ends, the app waits 0.5 s and raises the volume over two seconds. Dictating again before the end lowers it again and keeps the first original volume.
 
@@ -95,7 +95,7 @@ With the default settings, the player drops to 15% over 0.2 s. After the last ca
 
 If audio calls keep failing for one second, beQuiet tries to restore the player once more and lets go of it. A player that moves to another output while it is low may stay at full volume there until the next dictation.
 
-Before lowering a player, beQuiet writes its app ID, its original volume and the floor to `%LOCALAPPDATA%\beQuiet\pending.json`, and deletes them once it is restored. After a forced end or a power cut, the next run restores that player in one step when it is the only one playing and still at the floor. If its volume is anywhere else, beQuiet leaves it alone and forgets it, which includes a forced end in the middle of a fade.
+Before lowering a player, beQuiet writes its app ID, its original volume and the floor to `%LOCALAPPDATA%\beQuiet\pending.json`, and deletes them once it is restored. After a forced end or a power cut, the next run restores that player in one step when its session is unambiguous and still at the floor. If its volume is anywhere else, beQuiet leaves it alone and forgets it, which includes a forced end in the middle of a fade.
 
 ## Tray app
 
@@ -124,7 +124,7 @@ The console diagnostic shows what beQuiet sees. Run it in a normal desktop sessi
 ```powershell
 dotnet run --project src/BeQuiet.Diagnostic                              # Apps that start and stop using the microphone
 dotnet run --project src/BeQuiet.Diagnostic -- --check                   # The same, once
-dotnet run --project src/BeQuiet.Diagnostic -- --playback                # Players, active sessions and the selected one
+dotnet run --project src/BeQuiet.Diagnostic -- --playback                # Players, active sessions and Dampen matches
 dotnet run --project src/BeQuiet.Diagnostic -- --playback --check        # The same, once
 dotnet run --project src/BeQuiet.Diagnostic -- --volume-test --dry-run   # What the volume test would change
 dotnet run --project src/BeQuiet.Diagnostic -- --volume-test             # Lowers the selected session for five seconds

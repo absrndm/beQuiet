@@ -49,6 +49,8 @@ internal sealed class DictationDucker
     }
 
     // While either is true, call Update often enough for the fade to sound smooth.
+    public DuckingState State => reported;
+    public bool HasPlayer => player != null;
     public bool IsLowering => loweringSince is not null;
 
     public bool IsRestoring => endedAt is not null;
@@ -56,12 +58,12 @@ internal sealed class DictationDucker
     // While true, call Update often enough to catch playback as soon as it starts.
     public bool IsWaitingForPlayer => inDictation && endedAt is null && (player is null || pausedAt is not null);
 
-    public void Update(bool microphoneActive, TimeSpan now)
+    public void Update(bool microphoneActive, TimeSpan now, bool lateStart = false)
     {
         try
         {
             if (microphoneActive)
-                Dictating(now);
+                Dictating(now, lateStart);
             else if (inDictation)
                 Restoring(now);
             else if (pending.Any && now >= nextRecovery)
@@ -81,6 +83,19 @@ internal sealed class DictationDucker
             }
             throw;
         }
+    }
+
+    // Continue an interrupted Pause fade on the same mixer handle without
+    // restoring full volume between modes. This channel takes ownership.
+    public void Adopt(Player current, float original)
+    {
+        player = current;
+        inDictation = true;
+        var target = Math.Min(original, getSettings().Floor / 100f);
+        lowered = new SessionVolume(current.Volume, target, original);
+        pending.Remember(current.AppId, original, target);
+        lowered.LowerAtOnce();
+        Report(DuckingState.Lowered);
     }
 
     // Ends the dictation now and restores the player if it was lowered, with a quick fade unless
@@ -122,10 +137,10 @@ internal sealed class DictationDucker
         }
     }
 
-    private void Dictating(TimeSpan now)
+    private void Dictating(TimeSpan now, bool lateStart)
     {
         // Playback that starts during the dictation is lowered without a fade.
-        var late = inDictation;
+        var late = inDictation || lateStart;
         if (!inDictation)
             log("Dictation detected.");
         else if (endedAt is not null)

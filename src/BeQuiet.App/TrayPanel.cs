@@ -9,7 +9,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
 {
     private enum Page { Main, Settings, Apps, About, Licenses }
 
-    private const float PanelWidth = 320, MainHeight = 288, SettingsHeight = 190, AboutHeight = 123, LicensesHeight = 264, RowLeft = 15, FieldTop = 134, CaptionTop = 169;
+    private const float PanelWidth = 320, MainHeight = 288, SettingsHeight = 230, AboutHeight = 123, LicensesHeight = 264, RowLeft = 15, FieldTop = 134, CaptionTop = 169;
     private const float FieldWidth = 63, FieldHeight = 32, FieldSpacing = 113.5f;
     private const float HeaderHeight = 44, FloorTop = 92;
     private const float MenuLeft = 5, MenuWidth = 310, MenuHeight = 34, AppsTop = 76, AppsFooter = 56;
@@ -22,6 +22,8 @@ internal sealed class TrayPanel : Form, IMessageFilter
     private readonly Func<bool> isInStartMenu;
     private readonly Button dampen = new(), pause = new(), update = new();
     private readonly MenuRow checks;
+    private readonly Label pollingLabel = new() { Text = "Playback polling interval", TextAlign = ContentAlignment.MiddleLeft };
+    private readonly TimeField polling;
     private readonly PowerSwitch power;
     private readonly FloorSlider floor;
     private readonly TimeField[] times;
@@ -68,10 +70,18 @@ internal sealed class TrayPanel : Form, IMessageFilter
         dampen.Paint += RoundOuterCorners;
         pause.Paint += RoundOuterCorners;
         ConfigureButton(update, "↓ Update", install);
+        pollingLabel.ForeColor = theme.Text;
+        polling = new TimeField(theme, accent, pollingLabel.Text, DictationSettings.PlaybackPollRange, settings.PlaybackPollMs,
+            value => Change(this.settings with { PlaybackPollMs = (int)value }));
+        const string pollingTip = "Lower values respond faster but use more CPU.\nHigher values use less CPU but may add a slight delay.";
+        tips.SetToolTip(pollingLabel, pollingTip);
+        tips.SetToolTip(polling, pollingTip);
+        tips.SetToolTip(polling.Input, pollingTip);
         checks = new MenuRow(theme, "Check for updates on startup", ToggleChecks, RowMark.Switch);
         checks.SetChecked(settings.CheckUpdates);
         power = new PowerSwitch(theme, accent, enabled, onToggle);
-        floor = new FloorSlider(theme, accent, settings.Floor, value => Change(this.settings with { Floor = value }), ResetValues);
+        floor = new FloorSlider(theme, accent, settings.Pause ? settings.ResumeVolume : settings.Floor,
+            value => Change(this.settings.Pause ? this.settings with { ResumeVolume = value } : this.settings with { Floor = value }), ResetValues);
         times =
         [
             new(theme, accent, "Fade down", DictationSettings.FadeDownRange, settings.Pause ? settings.PauseDown : settings.FadeDown,
@@ -113,8 +123,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
 
         Controls.Add(update);
         update.Visible = false;
-        floor.Enabled = !settings.Pause;
-        tips.SetToolTip(floor, "Media volume while you dictate. Quieter media is left alone.");
+        DescribeVolume();
         tips.SetToolTip(appsRow, "Apps that can use the microphone without triggering beQuiet");
         foreach (var (time, tip) in times.Zip(["Fade down when you start dictating", "Wait after you stop dictating", "Fade back up"]))
         {
@@ -124,7 +133,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
         DescribeSwitch();
         ApplyZoom(1);
         // Otherwise the switch gets the focus, and a stray Space would turn the app off.
-        ActiveControl = settings.Pause ? pause : floor;
+        ActiveControl = floor;
         ShowAccent();
         Application.AddMessageFilter(this);
     }
@@ -152,6 +161,10 @@ internal sealed class TrayPanel : Form, IMessageFilter
         e.Graphics.FillPath(background, corners);
     }
 
+    private void DescribeVolume() => tips.SetToolTip(floor, settings.Pause
+        ? "Starting volume when playback resumes. Never louder than before dictation."
+        : "Media volume while you dictate. Quieter media is left alone.");
+
     private void SelectMode(bool value)
     {
         if (settings.Pause == value)
@@ -160,7 +173,8 @@ internal sealed class TrayPanel : Form, IMessageFilter
             time.Commit();
         Change(settings with { Pause = value });
         accent.Pause = value;
-        floor.Enabled = !value;
+        floor.SetValue(value ? settings.ResumeVolume : settings.Floor);
+        DescribeVolume();
         times[0].SetValue(value ? settings.PauseDown : settings.FadeDown);
         times[1].SetValue(value ? settings.PauseWait : settings.Wait);
         times[2].SetValue(value ? settings.PauseUp : settings.FadeUp);
@@ -302,9 +316,13 @@ internal sealed class TrayPanel : Form, IMessageFilter
         settingsBack.Bounds = appsBack.Bounds = aboutBack.Bounds = licensesBack.Bounds = Scaled(MenuLeft, 5, MenuWidth, MenuHeight);
         startupRow.Bounds = Scaled(MenuLeft, 49, MenuWidth, MenuHeight);
         checks.Bounds = Scaled(MenuLeft, 83, MenuWidth, MenuHeight);
-        startMenuRow.Bounds = Scaled(MenuLeft, 117, MenuWidth, MenuHeight);
-        appsRow.Bounds = Scaled(MenuLeft, 117 + StartMenuHeight, MenuWidth, MenuHeight);
-        aboutRow.Bounds = Scaled(MenuLeft, 151 + StartMenuHeight, MenuWidth, MenuHeight);
+        pollingLabel.Bounds = Scaled(12, 117, 210, 40);
+        polling.Zoom = zoom;
+        polling.Bounds = Scaled(227, 121, 78, FieldHeight);
+        polling.PerformLayout();
+        startMenuRow.Bounds = Scaled(MenuLeft, 157, MenuWidth, MenuHeight);
+        appsRow.Bounds = Scaled(MenuLeft, 157 + StartMenuHeight, MenuWidth, MenuHeight);
+        aboutRow.Bounds = Scaled(MenuLeft, 191 + StartMenuHeight, MenuWidth, MenuHeight);
         licensesRow.Bounds = Scaled(MenuLeft, 49, MenuWidth, MenuHeight);
         licenses.Bounds = Scaled(RowLeft, 54, PanelWidth - RowLeft - MenuLeft, LicensesHeight - 64);
 
@@ -325,7 +343,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
     private Control[] ControlsOf(Page shown) => shown switch
     {
         Page.Main => [power, dampen, pause, floor, .. times, settingsRow, exitRow],
-        Page.Settings => offersStartMenu ? [settingsBack, startupRow, checks, startMenuRow, appsRow, aboutRow] : [settingsBack, startupRow, checks, appsRow, aboutRow],
+        Page.Settings => offersStartMenu ? [settingsBack, startupRow, checks, pollingLabel, polling, startMenuRow, appsRow, aboutRow] : [settingsBack, startupRow, checks, pollingLabel, polling, appsRow, aboutRow],
         Page.About => [aboutBack, licensesRow],
         Page.Licenses => [licensesBack, licenses],
         _ => [appsBack, appList]
@@ -455,6 +473,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         closing = true;
+        polling.Commit();
         // Applies a number that was still being typed.
         foreach (var time in times)
             time.Commit();
@@ -514,7 +533,7 @@ internal sealed class TrayPanel : Form, IMessageFilter
     private void ResetValues()
     {
         var defaults = new DictationSettings();
-        floor.SetValue(defaults.Floor);
+        floor.SetValue(settings.Pause ? defaults.ResumeVolume : defaults.Floor);
         times[0].SetValue(defaults.FadeDown);
         times[1].SetValue(defaults.Wait);
         times[2].SetValue(defaults.FadeUp);

@@ -29,7 +29,7 @@ The executable isn't signed, so Windows may say that it protected your PC the fi
 
 Right-click the tray icon to open the panel. Choose **Dampen** (the default) or **Pause**. Each mode remembers its own times.
 
-**Pause** pauses all playing sessions that support Windows media controls. It waits after dictation and resumes only the sessions it paused. The volume slider is disabled. Fades apply when one player has a clear audio match. Otherwise playback pauses and resumes directly.
+**Pause** pauses sessions that are playing through Windows media controls when dictation starts. Pressing Play during dictation works immediately. It waits after dictation and resumes only the sessions it paused. The slider sets the starting volume for the fade back up (50% by default), capped at the original volume. Fades apply when one player has a clear audio match. Otherwise playback pauses and resumes directly.
 
 In **Dampen**, the slider sets how low the media goes, and the times below it set the fade down, the wait after the microphone is released and the fade up. By default, the media drops to 15% over 0.2 seconds, waits 0.5 seconds after the microphone is released and returns to its original volume over two seconds.
 
@@ -38,6 +38,7 @@ The switch at the top turns beQuiet off. If you move the player's volume while d
 In **Settings** you can:
 
 - Turn on **Start with the system**.
+- Adjust **Playback polling interval** to choose how often Dampen checks for new players during dictation (60 ms by default). Lower values respond faster but use more CPU. Higher values use less CPU but may add a slight delay.
 - Add beQuiet to the Start menu.
 - Choose the **Excluded apps**, which can use the microphone without lowering the media. If one is missing, use the microphone in it and open the list again.
 
@@ -47,7 +48,7 @@ Your settings are saved in `%LOCALAPPDATA%\beQuiet`, not next to the executable.
 
 The portable app checks GitHub Releases once when it starts, if online. You can turn off **Check for updates on startup** in **Settings**. GitHub receives the request and your IP address. Dictation works without internet. There are no periodic checks or background services.
 
-When a newer version is available, click **Update** to download it, check its SHA-256 digest against GitHub and restart in the same folder. The folder must be writable.
+When a newer version is available, click **Update** to download it, check its SHA-256 digest against GitHub and restart in the same folder. If the folder blocks new files, beQuiet stays open and offers to open the release page for a manual download. Automatic checks require a public repository.
 
 To remove it, turn off **Start with the system**, choose **Exit** and delete the executable, the settings folder and the Start menu shortcut.
 
@@ -55,7 +56,7 @@ To remove it, turn off **Start with the system**, choose **Exit** and delete the
 
 beQuiet works with players that report to the Windows media controls. It has been tested with Spotify from the Microsoft Store and YouTube in Chrome.
 
-- In Dampen, if two apps are playing at once, beQuiet leaves both alone.
+- Dampen lowers each playing app with a unique audio match. If one app has multiple matching audio sessions, beQuiet skips that app.
 - A browser counts as a single player, so all its tabs are lowered together.
 - A call or voice message in a browser tab counts as dictation.
 - If the media drops too much, Windows may be lowering it too. Choose **Do nothing** in the Communications tab of the Windows sound settings.
